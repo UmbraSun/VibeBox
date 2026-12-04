@@ -49,9 +49,11 @@ public sealed class MessageRepository : IMessageRepository
                 return Array.Empty<Message>();
             }
 
+            // Equivalent to "older than the cursor", but the redundant <= bound lets PostgreSQL
+            // seek the (…, CreatedAtUtc) index instead of scanning back from the newest row.
             query = query.Where(message =>
-                message.CreatedAtUtc < cursor.CreatedAtUtc ||
-                (message.CreatedAtUtc == cursor.CreatedAtUtc &&
+                message.CreatedAtUtc <= cursor.CreatedAtUtc &&
+                (message.CreatedAtUtc < cursor.CreatedAtUtc ||
                  message.Id.CompareTo(cursor.Id) < 0));
         }
 
@@ -96,6 +98,21 @@ public sealed class MessageRepository : IMessageRepository
                 cancellationToken);
     }
 
+    public async Task<Message?> GetByIdWithDetailsAsync(
+        Guid messageId,
+        CancellationToken cancellationToken)
+    {
+        return await _context.Messages
+            .AsNoTracking()
+            .Include(message => message.Sender)
+            .Include(message => message.Attachments)
+            .Include(message => message.ReplyToMessage)
+                .ThenInclude(reply => reply!.Sender)
+            .FirstOrDefaultAsync(
+                message => message.Id == messageId,
+                cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Message>> GetByConversationAsync(
         Guid conversationId,
         Guid? beforeMessageId,
@@ -125,9 +142,11 @@ public sealed class MessageRepository : IMessageRepository
                 return Array.Empty<Message>();
             }
 
+            // Equivalent to "older than the cursor", but the redundant <= bound lets PostgreSQL
+            // seek the (…, CreatedAtUtc) index instead of scanning back from the newest row.
             query = query.Where(message =>
-                message.CreatedAtUtc < cursor.CreatedAtUtc ||
-                (message.CreatedAtUtc == cursor.CreatedAtUtc &&
+                message.CreatedAtUtc <= cursor.CreatedAtUtc &&
+                (message.CreatedAtUtc < cursor.CreatedAtUtc ||
                  message.Id.CompareTo(cursor.Id) < 0));
         }
 

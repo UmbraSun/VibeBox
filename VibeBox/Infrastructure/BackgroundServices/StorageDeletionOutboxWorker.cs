@@ -107,10 +107,6 @@ public sealed class StorageDeletionOutboxWorker : BackgroundService
                         "Storage object {StorageKey} was deleted.",
                         message.StorageKey);
                 }
-
-                _logger.LogInformation(
-                    "Storage object {StorageKey} was deleted.",
-                    message.StorageKey);
             }
             catch (OperationCanceledException)
                 when (cancellationToken.IsCancellationRequested)

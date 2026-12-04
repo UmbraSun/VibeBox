@@ -11,6 +11,7 @@ import type {
 } from "./useMessageHub";
 import {
     applyMessageEdit,
+    mergeMessages,
     removeMessage,
 } from "@/features/messages/utils/messageStateUtils";
 
@@ -195,9 +196,17 @@ export function useChannelMessages(channelId: string) {
         [currentUserId],
     );
 
-    const handleMessageCreated = useCallback(() => {
-        void loadMessages();
-    }, [loadMessages]);
+    const handleMessageCreated = useCallback(
+        (message?: MessageResponse) => {
+            if (message) {
+                setMessages((current) => mergeMessages(current, [message]));
+                return;
+            }
+
+            void loadMessages();
+        },
+        [loadMessages],
+    );
 
     const handleMessageDeleted = useCallback((messageId: string) => {
         setMessages((current) => removeMessage(current, messageId));

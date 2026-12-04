@@ -1,5 +1,6 @@
 ﻿using Application.Common.Interfaces;
 using Application.Common.Models;
+using Application.Features.Messages.Common;
 using MediatR;
 
 namespace Application.Features.Conversations.Queries.GetConversationMessages;
@@ -57,44 +58,8 @@ public sealed class GetConversationMessagesQueryHandler
             messageIds,
             cancellationToken);
 
-        var reactionsByMessage = reactions
-            .GroupBy(reaction => reaction.MessageId)
-            .ToDictionary(
-                group => group.Key,
-                group => (IReadOnlyList<MessageReactionResponse>)group
-                    .GroupBy(reaction => reaction.Emoji)
-                    .Select(emojiGroup => new MessageReactionResponse(
-                        emojiGroup.Key,
-                        emojiGroup.Count(),
-                        emojiGroup.Any(reaction =>
-                            reaction.UserId == currentUserId)))
-                    .ToList());
-
-        return messages.Select(message => new MessageResponse(
-            message.Id,
-            message.ChannelId,
-            message.SenderId,
-            message.Sender.Email,
-            message.Content,
-            message.CreatedAtUtc,
-            message.UpdatedAtUtc,
-            message.Attachments.Select(attachment => new MessageAttachmentResponse(
-                attachment.Id,
-                attachment.FileName,
-                attachment.ContentType,
-                attachment.SizeBytes
-            )).ToList(),
-            message.ReplyToMessageId,
-            message.ReplyToMessage is null
-                ? null
-                : new MessageReplyResponse(
-                    message.ReplyToMessage.Id,
-                    message.ReplyToMessage.SenderId,
-                    message.ReplyToMessage.Sender.Email,
-                    message.ReplyToMessage.Content),
-            reactionsByMessage.TryGetValue(message.Id, out var messageReactions)
-                ? messageReactions
-                : Array.Empty<MessageReactionResponse>()
-        )).ToList();
+        return MessageResponseMapper.ToResponses(
+            messages,
+            MessageResponseMapper.GroupReactions(reactions, currentUserId));
     }
 }

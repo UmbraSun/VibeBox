@@ -1,4 +1,5 @@
 ﻿using Application.Common.Models;
+using Api.Services;
 using Application.Features.Spaces.Commands.AddSpaceMember;
 using Application.Features.Spaces.Commands.CreateChannel;
 using Application.Features.Spaces.Commands.CreateSpace;
@@ -22,10 +23,14 @@ namespace Api.Controllers;
 public sealed class SpacesController : ControllerBase
 {
     private readonly ISender _sender;
+    private readonly MessageHubGroupEvictor _groupEvictor;
 
-    public SpacesController(ISender sender)
+    public SpacesController(
+        ISender sender,
+        MessageHubGroupEvictor groupEvictor)
     {
         _sender = sender;
+        _groupEvictor = groupEvictor;
     }
 
     /// <summary>
@@ -145,6 +150,8 @@ public sealed class SpacesController : ControllerBase
         await _sender.Send(
             new RemoveSpaceMemberCommand(id, userId),
             cancellationToken);
+
+        await _groupEvictor.EvictFromSpaceAsync(userId, id, cancellationToken);
 
         return NoContent();
     }

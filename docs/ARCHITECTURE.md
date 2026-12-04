@@ -43,6 +43,8 @@ Deletion of objects from the storage is performed through the Outbox. Worker pic
 
 SignalR is used for notifications about new/edited/deleted messages, reactions, and conversation updates. The persistent state of messages is stored in PostgreSQL; SignalR is not a history storage.
 
+`MessageCreated` carries the full message, mapped once on the server, so viewers add it without refetching history. When a member is removed from a space or a conversation (or leaves it), their connections are removed from the affected channel/conversation groups at once, using an in-memory registry of each user's hub connections; this assumes a single API instance.
+
 ## Notifications
 
 User notifications (mentions, replies, membership additions) are created by the Application command handlers in the same transaction as the action that triggers them. After saving, `IUserNotificationPublisher` (implemented in `Api` with SignalR) sends `NotificationsChanged` to the recipients' user groups; clients then refetch the list and unread count over HTTP. Notifications are only returned while the user still has access to their space or conversation.

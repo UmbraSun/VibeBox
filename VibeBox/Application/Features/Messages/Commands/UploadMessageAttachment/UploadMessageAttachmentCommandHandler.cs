@@ -5,12 +5,14 @@ using Application.Features.Notifications.Common;
 using Domain.Entities;
 using Domain.Enums;
 using FluentValidation;
+using Application.Common.Models;
+using Application.Features.Messages.Common;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.UploadMessageAttachment;
 
 public sealed class UploadMessageAttachmentCommandHandler
-    : IRequestHandler<UploadMessageAttachmentCommand, Guid>
+    : IRequestHandler<UploadMessageAttachmentCommand, MessageResponse>
 {
     private const int MaxFilesCount = 5;
     private const long MaxImageSizeBytes = 10 * 1024 * 1024;
@@ -61,7 +63,7 @@ public sealed class UploadMessageAttachmentCommandHandler
         _notificationPublisher = notificationPublisher;
     }
 
-    public async Task<Guid> Handle(
+    public async Task<MessageResponse> Handle(
         UploadMessageAttachmentCommand request,
         CancellationToken cancellationToken)
     {
@@ -314,7 +316,10 @@ public sealed class UploadMessageAttachmentCommandHandler
             notifications.Select(notification => notification.UserId),
             cancellationToken);
 
-        return messageId;
+        return await MessageResponseMapper.LoadNewMessageAsync(
+            _messageRepository,
+            messageId,
+            cancellationToken);
     }
 
     private static async Task<bool> HasValidFileSignatureAsync(

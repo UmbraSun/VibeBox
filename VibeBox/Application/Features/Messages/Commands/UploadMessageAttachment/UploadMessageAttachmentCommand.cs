@@ -1,4 +1,5 @@
-﻿using MediatR;
+﻿using Application.Common.Models;
+using MediatR;
 
 namespace Application.Features.Messages.Commands.UploadMessageAttachment;
 
@@ -8,4 +9,4 @@ public sealed record UploadMessageAttachmentCommand(
     string? Content,
     Guid? ReplyToMessageId,
     IReadOnlyList<UploadMessageAttachmentFile> Files)
-    : IRequest<Guid>;
+    : IRequest<MessageResponse>;
