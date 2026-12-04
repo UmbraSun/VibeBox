@@ -14,6 +14,7 @@ import type {
 } from "./useMessageHub";
 import {
     applyMessageEdit,
+    mergeMessages,
     removeMessage,
 } from "@/features/messages/utils/messageStateUtils";
 import { useAuthStore } from "@/features/auth/store/authStore";
@@ -29,28 +30,6 @@ type ConnectionStatus =
     | "connecting"
     | "connected"
     | "error";
-
-function mergeMessages(
-    current: MessageResponse[],
-    incoming: MessageResponse[],
-): MessageResponse[] {
-
-    const messagesById = new Map(
-        current.map((message) => [message.id, message]),
-    );
-
-    for (const message of incoming) {
-        messagesById.set(message.id, message);
-    }
-
-    return [...messagesById.values()].sort((a, b) => {
-        const dateDifference =
-            new Date(a.createdAtUtc).getTime() -
-            new Date(b.createdAtUtc).getTime();
-
-        return dateDifference || a.id.localeCompare(b.id);
-    });
-}
 
 function getErrorMessage(
     error: unknown,
@@ -452,7 +431,12 @@ export function useConversationMessages(conversationId: string) {
         [conversationId, currentUserId],
     );
 
-    const handleMessageCreated = useCallback(() => {
+    const handleMessageCreated = useCallback((message?: MessageResponse) => {
+        if (message) {
+            setMessages((current) => mergeMessages(current, [message]));
+            return;
+        }
+
         if (
             Date.now() - lastRefreshAtRef.current <
             RECENT_REFRESH_WINDOW

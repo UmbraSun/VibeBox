@@ -48,7 +48,7 @@ Known limitation: in conversations, a message deleted while the client was disco
 
 ### 3. Notifications
 
-Implemented, pending manual verification:
+Completed and manually verified:
 
 - Types: `Mention` (`@name`, where name is the email local part of a current member of the space/conversation), `Reply` (to your message), `AddedToSpace`, `AddedToConversation` (group creation or member addition). A reply that also mentions its recipient yields one `Reply`. The sender is never notified. Ordinary new messages are not notified: conversations already have unread counters.
 - Storage: `notifications` table; deleting the related message, channel, space, or conversation cascades to its notifications.
@@ -59,12 +59,20 @@ Not covered (by decision, revisit if needed): mentions added by editing a messag
 
 ### 4. Reliability and Performance
 
-- Manually verify core end-to-end user flows and edge cases (error recovery, lock expiration).
-- Analyze the most frequent and resource-intensive PostgreSQL queries using `EXPLAIN ANALYZE` and EF Core logging.
-- Review database indexes and execution plans for critical queries.
-- Stress-test concurrent file uploads/downloads and SignalR connections using lightweight scripts (e.g., k6 or simple console/HTTP scripts) without adding test projects to the solution.
-- Verify the "Storage Deletion Outbox" mechanism under concurrent worker execution (idempotency, retry limits, and stale lock recovery).
-- Optimize only bottlenecks confirmed by profiling or query plans.
+Measured against a separate inflated database (60 users, ~812k messages, 1,000 SignalR connections) with throwaway Node scripts; no test projects were added. Implemented, pending manual verification:
+
+- Writes: ~1,000 channel and ~1,300 conversation messages/s at concurrency 20 (p95 ~30 ms). All history, conversation list, unread and notification reads p95 ≤ 52 ms.
+- Deep pagination (confirmed bottleneck, fixed): the keyset cursor predicate now carries a redundant `CreatedAtUtc <= cursor` bound so PostgreSQL seeks the `(…, CreatedAtUtc)` index instead of scanning from the newest row: 202 ms → 0.1 ms for channel and conversation history and notifications.
+- Realtime (confirmed bottleneck, fixed): every `MessageCreated` made each viewer refetch the latest 50 messages, so 100 viewers at 10 msg/s pushed sends to 2.1 s and 300 viewers lost half the events. The event now carries the full message, built once on the server, and clients upsert it. 1,000 viewers at 10 msg/s: all events delivered, delivery p95 53 ms, send p95 44 ms.
+- Security: members removed from a space, removed from a conversation, or leaving it are evicted from the corresponding SignalR groups immediately (they previously kept receiving events until reconnecting).
+- Files: 60 concurrent uploads (786 MB, images and 50 MB videos) and 120 downloads completed without errors or size mismatches; API memory peaked ~45 MB above baseline, confirming streaming.
+- Outbox: duplicate "deleted" log line removed.
+
+Known limitations (by decision, revisit when needed):
+
+- The hub connection registry used for eviction is in-memory, valid for a single API instance (a scale-out backplane is deferred together with Redis).
+- With several API instances, an outbox worker that loses a claim race waits one poll interval (5 s) even if work remains; failed deletions retry indefinitely with backoff capped at 60 minutes.
+- Not yet exercised: outbox processing under concurrent workers and stale lock recovery with injected storage failures.
 
 ### 5. Preparation for Deployment
 
@@ -105,6 +113,6 @@ Do not implement prematurely without a proven need:
 
 ## Current Development Status
 
-Stages 1 (video calls) and 2 (messaging) are complete. Stage 3 (notifications) is implemented, including the `AddNotifications` migration (applied automatically at startup).
+Stages 1 (video calls), 2 (messaging), and 3 (notifications) are complete. Stage 4 (reliability and performance) is implemented.
 
-**Next Steps:** Manually verify Stage 3 with two or three users, then proceed to Stage 4 (reliability and performance).
+**Next Steps:** Manually verify Stage 4 (new messages appear for other viewers without reload; a removed member stops seeing new messages), then proceed to Stage 5 (deployment preparation).

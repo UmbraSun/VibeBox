@@ -6,6 +6,7 @@ import {
     LogLevel,
 } from "@microsoft/signalr";
 import { useAuthStore } from "@/features/auth/store/authStore";
+import type { MessageResponse } from "@/api/messagesApi";
 import { getErrorMessage } from "@/features/messages/utils/errorUtils";
 
 type ConnectionStatus =
@@ -18,6 +19,11 @@ interface MessageHubEvent {
     id: string;
     channelId?: string;
     conversationId?: string;
+}
+
+interface MessageCreatedEvent extends MessageHubEvent {
+    /** The created message; absent only if the server sent an id-only event. */
+    message?: MessageResponse;
 }
 
 export interface MessageUpdatedEvent extends MessageHubEvent {
@@ -38,7 +44,7 @@ interface UseMessageHubOptions {
     channelId?: string;
     conversationId?: string;
     conversationIds?: string[];
-    onMessageCreated?: () => void;
+    onMessageCreated?: (message?: MessageResponse) => void;
     onMessageDeleted?: (messageId: string) => void;
     onMessageUpdated?: (event: MessageUpdatedEvent) => void;
     onConnected: () => void;
@@ -103,7 +109,7 @@ export function useMessageHub({
             targetIds.map((id) => id.toLowerCase()),
         );
 
-        function handleMessageCreated(event: MessageHubEvent) {
+        function handleMessageCreated(event: MessageCreatedEvent) {
             if (!active) return;
 
             if (isConversationList) {
@@ -122,7 +128,7 @@ export function useMessageHub({
                 : event.channelId;
 
             if (eventId?.toLowerCase() === targetIds[0]?.toLowerCase()) {
-                onMessageCreated?.();
+                onMessageCreated?.(event.message);
             }
         }
 

@@ -47,3 +47,25 @@ export function removeMessage(
                 : message,
         );
 }
+
+/** Adds or replaces messages by id, keeping chronological order. */
+export function mergeMessages(
+    current: MessageResponse[],
+    incoming: MessageResponse[],
+): MessageResponse[] {
+    const messagesById = new Map(
+        current.map((message) => [message.id, message]),
+    );
+
+    for (const message of incoming) {
+        messagesById.set(message.id, message);
+    }
+
+    return [...messagesById.values()].sort((a, b) => {
+        const dateDifference =
+            new Date(a.createdAtUtc).getTime() -
+            new Date(b.createdAtUtc).getTime();
+
+        return dateDifference || a.id.localeCompare(b.id);
+    });
+}

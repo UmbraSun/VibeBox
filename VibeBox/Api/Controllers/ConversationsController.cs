@@ -1,4 +1,5 @@
 ﻿using Api.Contracts.Conversations;
+using Api.Services;
 using Api.Contracts.Messages;
 using Api.Hubs;
 using Application.Common.Interfaces;
@@ -37,13 +38,16 @@ public sealed class ConversationsController : ControllerBase
     private readonly IHubContext<MessageHub> _messageHub;
     private readonly IConversationRepository _conversationRepository;
     private readonly ICurrentUserService _currentUserService;
+    private readonly MessageHubGroupEvictor _groupEvictor;
 
     public ConversationsController(
         ISender sender,
         IHubContext<MessageHub> messageHub,
         IConversationRepository conversationRepository,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        MessageHubGroupEvictor groupEvictor)
     {
+        _groupEvictor = groupEvictor;
         _sender = sender;
         _messageHub = messageHub;
         _conversationRepository = conversationRepository;
@@ -123,7 +127,7 @@ public sealed class ConversationsController : ControllerBase
         [FromBody] SendConversationMessageRequest request,
         CancellationToken cancellationToken)
     {
-        var id = await _sender.Send(
+        var message = await _sender.Send(
             new SendConversationMessageCommand(
                 conversationId,
                 request.Content,
@@ -134,14 +138,14 @@ public sealed class ConversationsController : ControllerBase
             .Group(MessageHub.GetConversationGroupName(conversationId))
             .SendAsync(
                 "MessageCreated",
-                new { Id = id, ConversationId = conversationId },
+                new { message.Id, ConversationId = conversationId, Message = message },
                 cancellationToken);
 
         await NotifyConversationUpdatedAsync(
             conversationId,
             cancellationToken);
 
-        return StatusCode(StatusCodes.Status201Created, new { id });
+        return StatusCode(StatusCodes.Status201Created, new { message.Id });
     }
 
     /// <summary>
@@ -184,7 +188,7 @@ public sealed class ConversationsController : ControllerBase
                     stream));
             }
 
-            var id = await _sender.Send(
+            var message = await _sender.Send(
                 new UploadMessageAttachmentCommand(
                     null,
                     conversationId,
@@ -197,14 +201,14 @@ public sealed class ConversationsController : ControllerBase
                 .Group(MessageHub.GetConversationGroupName(conversationId))
                 .SendAsync(
                     "MessageCreated",
-                    new { Id = id, ConversationId = conversationId },
+                    new { message.Id, ConversationId = conversationId, Message = message },
                     cancellationToken);
 
             await NotifyConversationUpdatedAsync(
                 conversationId,
                 cancellationToken);
 
-            return StatusCode(StatusCodes.Status201Created, new { id });
+            return StatusCode(StatusCodes.Status201Created, new { message.Id });
         }
         finally
         {
@@ -378,6 +382,11 @@ public sealed class ConversationsController : ControllerBase
             new RemoveConversationMemberCommand(conversationId, userId),
             cancellationToken);
 
+        await _groupEvictor.EvictFromConversationAsync(
+            removedUserId,
+            conversationId,
+            cancellationToken);
+
         await NotifyConversationUpdatedAsync(conversationId, cancellationToken);
 
         await _messageHub.Clients
@@ -407,6 +416,11 @@ public sealed class ConversationsController : ControllerBase
     {
         var userId = await _sender.Send(
             new LeaveConversationCommand(conversationId),
+            cancellationToken);
+
+        await _groupEvictor.EvictFromConversationAsync(
+            userId,
+            conversationId,
             cancellationToken);
 
         await NotifyConversationUpdatedAsync(conversationId, cancellationToken);

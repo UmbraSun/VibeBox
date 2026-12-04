@@ -1,4 +1,5 @@
 ﻿using Api.Services;
+using Api.Hubs;
 using Application.Common.Interfaces;
 using Application.Common.Settings;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -106,6 +107,8 @@ public static class DependencyInjectionExtensions
     {
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IUserNotificationPublisher, SignalRNotificationPublisher>();
+        services.AddScoped<MessageHubGroupEvictor>();
+        services.AddSingleton<HubConnectionRegistry>();
     }
 
     private static void AddSignalRConf(this IServiceCollection services)

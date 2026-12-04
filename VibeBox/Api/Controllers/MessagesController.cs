@@ -56,7 +56,7 @@ public sealed class MessagesController : ControllerBase
         [FromBody] SendMessageRequest request,
         CancellationToken cancellationToken)
     {
-        var id = await _sender.Send(
+        var message = await _sender.Send(
             new SendMessageCommand(
                 channelId,
                 request.Content,
@@ -65,9 +65,9 @@ public sealed class MessagesController : ControllerBase
 
         await _messageHub.Clients
             .Group(MessageHub.GetChannelGroupName(channelId))
-            .SendAsync("MessageCreated", new { Id = id, ChannelId = channelId }, cancellationToken);
+            .SendAsync("MessageCreated", new { message.Id, ChannelId = channelId, Message = message }, cancellationToken);
 
-        return StatusCode(StatusCodes.Status201Created, new { id });
+        return StatusCode(StatusCodes.Status201Created, new { message.Id });
     }
 
     /// <summary>
@@ -134,7 +134,7 @@ public sealed class MessagesController : ControllerBase
                     stream));
             }
 
-            var id = await _sender.Send(
+            var message = await _sender.Send(
                 new UploadMessageAttachmentCommand(
                     channelId,
                     null,
@@ -147,10 +147,10 @@ public sealed class MessagesController : ControllerBase
                 .Group(MessageHub.GetChannelGroupName(channelId))
                 .SendAsync(
                     "MessageCreated",
-                    new { Id = id, ChannelId = channelId },
+                    new { message.Id, ChannelId = channelId, Message = message },
                     cancellationToken);
 
-            return StatusCode(StatusCodes.Status201Created, new { id });
+            return StatusCode(StatusCodes.Status201Created, new { message.Id });
         }
         finally
         {

@@ -3,12 +3,14 @@ using Application.Common.Interfaces;
 using Application.Features.Notifications.Common;
 using Domain.Entities;
 using Domain.Enums;
+using Application.Common.Models;
+using Application.Features.Messages.Common;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.SendMessage;
 
 public sealed class SendMessageCommandHandler
-    : IRequestHandler<SendMessageCommand, Guid>
+    : IRequestHandler<SendMessageCommand, MessageResponse>
 {
     private readonly IMessageRepository _messageRepository;
     private readonly ISpaceRepository _spaceRepository;
@@ -36,7 +38,7 @@ public sealed class SendMessageCommandHandler
         _notificationPublisher = notificationPublisher;
     }
 
-    public async Task<Guid> Handle(
+    public async Task<MessageResponse> Handle(
         SendMessageCommand request,
         CancellationToken cancellationToken)
     {
@@ -109,6 +111,9 @@ public sealed class SendMessageCommandHandler
             notifications.Select(notification => notification.UserId),
             cancellationToken);
 
-        return message.Id;
+        return await MessageResponseMapper.LoadNewMessageAsync(
+            _messageRepository,
+            message.Id,
+            cancellationToken);
     }
 }

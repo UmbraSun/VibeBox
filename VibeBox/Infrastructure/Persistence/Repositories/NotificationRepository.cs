@@ -46,9 +46,11 @@ public sealed class NotificationRepository : INotificationRepository
             if (cursor is null)
                 return Array.Empty<NotificationResponse>();
 
+            // Equivalent to "older than the cursor", but the redundant <= bound lets PostgreSQL
+            // seek the (…, CreatedAtUtc) index instead of scanning back from the newest row.
             query = query.Where(notification =>
-                notification.CreatedAtUtc < cursor.CreatedAtUtc ||
-                (notification.CreatedAtUtc == cursor.CreatedAtUtc &&
+                notification.CreatedAtUtc <= cursor.CreatedAtUtc &&
+                (notification.CreatedAtUtc < cursor.CreatedAtUtc ||
                  notification.Id.CompareTo(cursor.Id) < 0));
         }
 

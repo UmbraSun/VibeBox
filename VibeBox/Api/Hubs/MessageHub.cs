@@ -10,13 +10,16 @@ public sealed class MessageHub : Hub
 {
     private readonly ISpaceRepository _spaceRepository;
     private readonly IConversationRepository _conversationRepository;
+    private readonly HubConnectionRegistry _connectionRegistry;
 
     public MessageHub(
         ISpaceRepository spaceRepository,
-        IConversationRepository conversationRepository)
+        IConversationRepository conversationRepository,
+        HubConnectionRegistry connectionRegistry)
     {
         _spaceRepository = spaceRepository;
         _conversationRepository = conversationRepository;
+        _connectionRegistry = connectionRegistry;
     }
 
     public async Task JoinChannel(Guid channelId)
@@ -101,12 +104,21 @@ public sealed class MessageHub : Hub
     {
         var userId = GetUserId();
 
+        _connectionRegistry.Add(userId, Context.ConnectionId);
+
         await Groups.AddToGroupAsync(
             Context.ConnectionId,
             GetUserGroupName(userId),
             Context.ConnectionAborted);
 
         await base.OnConnectedAsync();
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        _connectionRegistry.Remove(GetUserId(), Context.ConnectionId);
+
+        await base.OnDisconnectedAsync(exception);
     }
 
     public static string GetUserGroupName(Guid userId)

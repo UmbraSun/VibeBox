@@ -2,13 +2,15 @@
 using Application.Common.Interfaces;
 using Application.Features.Notifications.Common;
 using Domain.Entities;
+using Application.Common.Models;
+using Application.Features.Messages.Common;
 using MediatR;
 using FluentValidation;
 
 namespace Application.Features.Conversations.Commands.SendConversationMessage;
 
 public sealed class SendConversationMessageCommandHandler
-    : IRequestHandler<SendConversationMessageCommand, Guid>
+    : IRequestHandler<SendConversationMessageCommand, MessageResponse>
 {
     private readonly IMessageRepository _messageRepository;
     private readonly IConversationRepository _conversationRepository;
@@ -36,7 +38,7 @@ public sealed class SendConversationMessageCommandHandler
         _notificationPublisher = notificationPublisher;
     }
 
-    public async Task<Guid> Handle(
+    public async Task<MessageResponse> Handle(
         SendConversationMessageCommand request,
         CancellationToken cancellationToken)
     {
@@ -107,6 +109,9 @@ public sealed class SendConversationMessageCommandHandler
             notifications.Select(notification => notification.UserId),
             cancellationToken);
 
-        return message.Id;
+        return await MessageResponseMapper.LoadNewMessageAsync(
+            _messageRepository,
+            message.Id,
+            cancellationToken);
     }
 }

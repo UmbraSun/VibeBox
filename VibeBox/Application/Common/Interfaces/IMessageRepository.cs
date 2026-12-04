@@ -53,6 +53,13 @@ public interface IMessageRepository
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets a read-only message with its sender, attachments and reply target, ready to be mapped to a response.
+    /// </summary>
+    Task<Message?> GetByIdWithDetailsAsync(
+        Guid messageId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Gets messages by conversation.
     /// </summary>
     /// <param name="conversationId">The unique identifier of the conversation.</param>
