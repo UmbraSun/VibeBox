@@ -5,10 +5,7 @@ namespace Application.Common.Interfaces;
 /// <summary>
 /// Provides asynchronous repository operations for storing, retrieving, and persisting Space entities.
 /// </summary>
-/// <remarks>Implementations handle persistence concerns and may buffer changes until SaveChangesAsync is invoked.
-/// All operations accept a CancellationToken and callers should propagate cancellation. Implementations should document
-/// their thread-safety guarantees.
-/// </remarks>
+/// <remarks>Changes are tracked only; callers persist them with IApplicationDbContext.SaveChangesAsync.</remarks>
 public interface ISpaceRepository
 {
     /// <summary>
@@ -111,15 +108,5 @@ public interface ISpaceRepository
     /// <returns></returns>
     Task<Channel?> GetChannelByIdAsync(
         Guid channelId,
-        CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Asynchronously saves all changes made in the current context to the underlying data store.
-    /// </summary>
-    /// <remarks>May throw update-related exceptions for failure conditions or OperationCanceledException if
-    /// cancellation is requested.</remarks>
-    /// <param name="cancellationToken">A token to observe while waiting for the operation to complete.</param>
-    /// <returns>A task that represents the asynchronous save operation.</returns>
-    Task SaveChangesAsync(
         CancellationToken cancellationToken);
 }

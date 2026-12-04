@@ -6,23 +6,26 @@ using MediatR;
 namespace Application.Features.Conversations.Commands.RemoveConversationMember;
 
 public sealed class RemoveConversationMemberCommandHandler
-    : IRequestHandler<RemoveConversationMemberCommand, Guid>
+    : IRequestHandler<RemoveConversationMemberCommand>
 {
     private readonly IConversationRepository _conversationRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _dbContext;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public RemoveConversationMemberCommandHandler(
         IConversationRepository conversationRepository,
         ICurrentUserService currentUserService,
-        IApplicationDbContext dbContext)
+        IApplicationDbContext dbContext,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _conversationRepository = conversationRepository;
         _currentUserService = currentUserService;
         _dbContext = dbContext;
+        _realtimePublisher = realtimePublisher;
     }
 
-    public async Task<Guid> Handle(
+    public async Task Handle(
         RemoveConversationMemberCommand request,
         CancellationToken cancellationToken)
     {
@@ -46,6 +49,9 @@ public sealed class RemoveConversationMemberCommandHandler
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return request.UserId;
+        await _realtimePublisher.ConversationMemberRemovedAsync(
+            conversation.Id,
+            request.UserId,
+            cancellationToken);
     }
 }

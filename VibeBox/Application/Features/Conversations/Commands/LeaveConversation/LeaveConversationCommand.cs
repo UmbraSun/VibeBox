@@ -2,4 +2,4 @@
 
 namespace Application.Features.Conversations.Commands.LeaveConversation;
 
-public sealed record LeaveConversationCommand(Guid ConversationId) : IRequest<Guid>;
+public sealed record LeaveConversationCommand(Guid ConversationId) : IRequest;

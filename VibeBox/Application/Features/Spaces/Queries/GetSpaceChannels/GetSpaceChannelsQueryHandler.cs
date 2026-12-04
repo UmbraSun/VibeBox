@@ -1,25 +1,26 @@
-﻿using Application.Common.Exceptions;
-using Application.Common.Interfaces;
-using Domain.Entities;
+﻿using Application.Common.Interfaces;
+using Application.Common.Models;
+using Application.Features.Spaces.Common;
 using MediatR;
 
 namespace Application.Features.Spaces.Queries.GetSpaceChannels;
 
 public sealed class GetSpaceChannelsQueryHandler
-    : IRequestHandler<GetSpaceChannelsQuery, IReadOnlyList<Channel>>
+    : IRequestHandler<GetSpaceChannelsQuery, IReadOnlyList<ChannelResponse>>
 {
     private readonly ISpaceRepository _spaceRepository;
-    private readonly ICurrentUserService _currentUserService;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
 
     public GetSpaceChannelsQueryHandler(
         ISpaceRepository spaceRepository,
-        ICurrentUserService currentUserService)
+        SpaceAccessGuard spaceAccessGuard)
+
     {
         _spaceRepository = spaceRepository;
-        _currentUserService = currentUserService;
+        _spaceAccessGuard = spaceAccessGuard;
     }
 
-    public async Task<IReadOnlyList<Channel>> Handle(
+    public async Task<IReadOnlyList<ChannelResponse>> Handle(
         GetSpaceChannelsQuery request,
         CancellationToken cancellationToken)
     {
@@ -30,16 +31,12 @@ public sealed class GetSpaceChannelsQueryHandler
         if (space is null)
             throw new KeyNotFoundException("Space was not found.");
 
-        var member = await _spaceRepository.GetMemberAsync(
-            request.SpaceId,
-            _currentUserService.UserId,
-            cancellationToken);
+        await _spaceAccessGuard.EnsureMemberAsync(request.SpaceId, cancellationToken);
 
-        if (member is null)
-            throw new ForbiddenAccessException("You are not a member of this space.");
-
-        return await _spaceRepository.GetChannelsAsync(
+        var items = await _spaceRepository.GetChannelsAsync(
             request.SpaceId,
             cancellationToken);
+
+        return items.Select(ChannelResponse.From).ToList();
     }
 }

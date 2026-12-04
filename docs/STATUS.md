@@ -125,8 +125,21 @@ Do not implement prematurely without a proven need:
 - **FFmpeg** — unless a need arises for transcoding, thumbnail generation, or video processing.
 - **Additional scaling infrastructure** — pending the results of load testing.
 
+### 7. Code Base Refactoring — completed
+
+Behavior-preserving cleanup, verified by build, the realtime event capture (identical to the pre-refactor baseline), and the profile and search checks:
+
+- Removed unused projects (`BuildingBlocks`, `Contracts`), an unused model, and the unused Mapster packages.
+- One unit of work: repositories no longer save; handlers commit through `IApplicationDbContext`.
+- `SpaceAccessGuard` replaces eight copies of the channel/space membership check.
+- Request models moved to `Api/Contracts` (a duplicate removed); space, member, channel, and LiveKit responses are built in Application, not in controllers.
+- Realtime events moved from controllers into handlers via `IRealtimeEventPublisher`; event names and payloads are unchanged. A failed push is now logged instead of returning 500 after the change was saved.
+- Frontend: one shared `getErrorMessage` (server error text is now shown in more places); `DirectMessagesSection` split into a list item and a group creation form.
+
+Not done (by decision): merging `useChannelMessages` and `useConversationMessages`. They share mutations but differ in pagination, refresh throttling, and stale-response guards, so merging them is a redesign rather than a cleanup.
+
 ## Current Development Status
 
-Stages 1 (video calls), 2 (messaging), 3 (notifications), and 4 (reliability and performance) are complete. Stage 5 (deployment preparation) is complete.
+Stages 1 (video calls), 2 (messaging), 3 (notifications), and 4 (reliability and performance) are complete. Stage 5 (deployment preparation) and stage 7 (refactoring) are complete.
 
-**Next Steps:** Manually verify search, then refactor the existing code base.
+**Next Steps:** Manually verify search and the refactored flows, then choose the next item from stage 6.

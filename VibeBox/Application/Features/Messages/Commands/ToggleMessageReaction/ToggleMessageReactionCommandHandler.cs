@@ -2,6 +2,8 @@
 using Application.Common.Interfaces;
 using Domain.Entities;
 using FluentValidation;
+using Application.Features.Spaces.Common;
+using Application.Common.Models;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.ToggleMessageReaction;
@@ -11,25 +13,28 @@ public sealed class ToggleMessageReactionCommandHandler
 {
     private readonly IMessageRepository _messageRepository;
     private readonly IMessageReactionRepository _reactionRepository;
-    private readonly ISpaceRepository _spaceRepository;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
     private readonly IConversationRepository _conversationRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _context;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public ToggleMessageReactionCommandHandler(
         IMessageRepository messageRepository,
         IMessageReactionRepository reactionRepository,
-        ISpaceRepository spaceRepository,
+        SpaceAccessGuard spaceAccessGuard,
         IConversationRepository conversationRepository,
         ICurrentUserService currentUserService,
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _messageRepository = messageRepository;
         _reactionRepository = reactionRepository;
-        _spaceRepository = spaceRepository;
+        _spaceAccessGuard = spaceAccessGuard;
         _conversationRepository = conversationRepository;
         _currentUserService = currentUserService;
         _context = context;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<bool> Handle(
@@ -55,20 +60,12 @@ public sealed class ToggleMessageReactionCommandHandler
 
         if (request.ChannelId.HasValue)
         {
-            var channel = await _spaceRepository.GetChannelByIdAsync(
-                request.ChannelId.Value,
-                cancellationToken);
-
-            if (channel is null || message.ChannelId != channel.Id)
+            if (message.ChannelId != request.ChannelId.Value)
                 throw new KeyNotFoundException("Message not found.");
 
-            var member = await _spaceRepository.GetMemberAsync(
-                channel.SpaceId,
-                userId,
+            await _spaceAccessGuard.GetChannelAsync(
+                request.ChannelId.Value,
                 cancellationToken);
-
-            if (member is null)
-                throw new ForbiddenAccessException();
         }
         else
         {
@@ -88,28 +85,34 @@ public sealed class ToggleMessageReactionCommandHandler
             request.Emoji,
             cancellationToken);
 
-        if (existingReaction is not null)
+        var added = existingReaction is null;
+
+        if (added)
         {
-            _reactionRepository.Remove(existingReaction);
-
-            await _context.SaveChangesAsync(cancellationToken);
-
-            return false;
+            await _reactionRepository.AddAsync(
+                new MessageReaction(
+                    Guid.NewGuid(),
+                    message.Id,
+                    userId,
+                    request.Emoji,
+                    DateTime.UtcNow),
+                cancellationToken);
         }
-
-        var reaction = new MessageReaction(
-            Guid.NewGuid(),
-            message.Id,
-            userId,
-            request.Emoji,
-            DateTime.UtcNow);
-
-        await _reactionRepository.AddAsync(
-            reaction,
-            cancellationToken);
+        else
+        {
+            _reactionRepository.Remove(existingReaction!);
+        }
 
         await _context.SaveChangesAsync(cancellationToken);
 
-        return true;
+        await _realtimePublisher.MessageReactionChangedAsync(
+            new MessageLocation(request.ChannelId, request.ConversationId),
+            message.Id,
+            request.Emoji,
+            userId,
+            added,
+            cancellationToken);
+
+        return added;
     }
 }

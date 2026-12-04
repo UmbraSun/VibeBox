@@ -1,4 +1,4 @@
-namespace Application.Common.Models;
+namespace Api.Contracts;
 
 public sealed record ChangePasswordRequest(
     string CurrentPassword,

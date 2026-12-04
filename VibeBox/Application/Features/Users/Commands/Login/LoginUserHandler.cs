@@ -7,17 +7,20 @@ namespace Application.Features.Users.Commands.Login;
 public sealed class LoginUserHandler
     : IRequestHandler<LoginUserCommand, LoginResponse>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHasher _passwordHasher;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly AuthTokenIssuer _tokenIssuer;
 
     public LoginUserHandler(
+        IApplicationDbContext dbContext,
         IUserRepository userRepository,
         IPasswordHasher passwordHasher,
         IRefreshTokenRepository refreshTokenRepository,
         AuthTokenIssuer tokenIssuer)
     {
+        _dbContext = dbContext;
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
         _refreshTokenRepository = refreshTokenRepository;
@@ -45,7 +48,7 @@ public sealed class LoginUserHandler
 
         var response = await _tokenIssuer.IssueAsync(user, cancellationToken);
 
-        await _refreshTokenRepository.SaveChangesAsync(cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return response;
     }

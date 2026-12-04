@@ -1,3 +1,3 @@
-namespace Application.Common.Models;
+namespace Api.Contracts;
 
 public sealed record UpdateProfileRequest(string DisplayName);

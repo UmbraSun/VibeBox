@@ -1,30 +1,29 @@
-﻿using Application.Common.Exceptions;
-using Application.Common.Interfaces;
-using Domain.Entities;
+﻿using Application.Common.Interfaces;
+using Application.Common.Models;
+using Application.Features.Spaces.Common;
 using MediatR;
 
 namespace Application.Features.Spaces.Queries.GetSpaceMembers;
 
 public sealed class GetSpaceMembersQueryHandler
-    : IRequestHandler<GetSpaceMembersQuery, IReadOnlyList<SpaceMember>>
+    : IRequestHandler<GetSpaceMembersQuery, IReadOnlyList<SpaceMemberResponse>>
 {
     private readonly ISpaceRepository _spaceRepository;
-    private readonly ICurrentUserService _currentUserService;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
 
     public GetSpaceMembersQueryHandler(
         ISpaceRepository spaceRepository,
-        ICurrentUserService currentUserService)
+        SpaceAccessGuard spaceAccessGuard)
+
     {
         _spaceRepository = spaceRepository;
-        _currentUserService = currentUserService;
+        _spaceAccessGuard = spaceAccessGuard;
     }
 
-    public async Task<IReadOnlyList<SpaceMember>> Handle(
+    public async Task<IReadOnlyList<SpaceMemberResponse>> Handle(
         GetSpaceMembersQuery request,
         CancellationToken cancellationToken)
     {
-        var currentUserId = _currentUserService.UserId;
-
         var space = await _spaceRepository.GetByIdAsync(
             request.SpaceId,
             cancellationToken);
@@ -32,16 +31,12 @@ public sealed class GetSpaceMembersQueryHandler
         if (space is null)
             throw new KeyNotFoundException("Space was not found.");
 
-        var currentMember = await _spaceRepository.GetMemberAsync(
-            request.SpaceId,
-            currentUserId,
-            cancellationToken);
+        await _spaceAccessGuard.EnsureMemberAsync(request.SpaceId, cancellationToken);
 
-        if (currentMember is null)
-            throw new ForbiddenAccessException("You are not a member of this space.");
-
-        return await _spaceRepository.GetMembersAsync(
+        var items = await _spaceRepository.GetMembersAsync(
             request.SpaceId,
             cancellationToken);
+
+        return items.Select(SpaceMemberResponse.From).ToList();
     }
 }

@@ -4,7 +4,7 @@ import {
     type NotificationResponse,
 } from "@/api/notificationsApi";
 import { useMessageHub } from "@/features/messages/hooks/useMessageHub";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 const PAGE_SIZE = 20;
 

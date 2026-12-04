@@ -1,7 +1,5 @@
-﻿using Api.Contracts.Messages;
+﻿using Api.Contracts;
 using Api.Extensions;
-using Api.Hubs;
-using Application.Common.Interfaces;
 using Application.Common.Models;
 using Application.Features.Messages.Commands.DeleteMessage;
 using Application.Features.Messages.Commands.EditMessage;
@@ -13,7 +11,6 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.SignalR;
 
 namespace Api.Controllers;
 
@@ -26,17 +23,10 @@ namespace Api.Controllers;
 public sealed class MessagesController : ControllerBase
 {
     private readonly ISender _sender;
-    private readonly ICurrentUserService _currentUserService;
-    private readonly IHubContext<MessageHub> _messageHub;
 
-    public MessagesController(
-        ISender sender,
-        ICurrentUserService currentUserService,
-        IHubContext<MessageHub> messageHub)
+    public MessagesController(ISender sender)
     {
         _sender = sender;
-        _currentUserService = currentUserService;
-        _messageHub = messageHub;
     }
 
     /// <summary>
@@ -64,10 +54,6 @@ public sealed class MessagesController : ControllerBase
                 request.Content,
                 request.ReplyToMessageId),
             cancellationToken);
-
-        await _messageHub.Clients
-            .Group(MessageHub.GetChannelGroupName(channelId))
-            .SendAsync("MessageCreated", new { message.Id, ChannelId = channelId, Message = message }, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new { message.Id });
     }
@@ -146,13 +132,6 @@ public sealed class MessagesController : ControllerBase
                     uploads),
                 cancellationToken);
 
-            await _messageHub.Clients
-                .Group(MessageHub.GetChannelGroupName(channelId))
-                .SendAsync(
-                    "MessageCreated",
-                    new { message.Id, ChannelId = channelId, Message = message },
-                    cancellationToken);
-
             return StatusCode(StatusCodes.Status201Created, new { message.Id });
         }
         finally
@@ -183,13 +162,6 @@ public sealed class MessagesController : ControllerBase
             new DeleteMessageCommand(channelId, null, messageId),
             cancellationToken);
 
-        await _messageHub.Clients
-            .Group(MessageHub.GetChannelGroupName(channelId))
-            .SendAsync(
-                "MessageDeleted",
-                new { Id = messageId, ChannelId = channelId },
-                cancellationToken);
-
         return NoContent();
     }
 
@@ -217,19 +189,6 @@ public sealed class MessagesController : ControllerBase
             new EditMessageCommand(channelId, null, messageId, request.Content),
             cancellationToken);
 
-        await _messageHub.Clients
-            .Group(MessageHub.GetChannelGroupName(channelId))
-            .SendAsync(
-                "MessageUpdated",
-                new
-                {
-                    result.Id,
-                    ChannelId = channelId,
-                    result.Content,
-                    result.UpdatedAtUtc
-                },
-                cancellationToken);
-
         return Ok(result);
     }
 
@@ -255,20 +214,6 @@ public sealed class MessagesController : ControllerBase
                 messageId,
                 request.Emoji),
             cancellationToken);
-
-        await _messageHub.Clients
-            .Group(MessageHub.GetChannelGroupName(channelId))
-            .SendAsync(
-                "MessageReactionChanged",
-                new
-                {
-                    MessageId = messageId,
-                    ChannelId = channelId,
-                    Emoji = request.Emoji,
-                    UserId = _currentUserService.UserId,
-                    Added = added
-                },
-                cancellationToken);
 
         return Ok(new { added });
     }

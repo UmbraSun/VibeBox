@@ -6,23 +6,26 @@ using MediatR;
 namespace Application.Features.Conversations.Commands.LeaveConversation;
 
 public sealed class LeaveConversationCommandHandler
-    : IRequestHandler<LeaveConversationCommand, Guid>
+    : IRequestHandler<LeaveConversationCommand>
 {
     private readonly IConversationRepository _conversationRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _dbContext;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public LeaveConversationCommandHandler(
         IConversationRepository conversationRepository,
         ICurrentUserService currentUserService,
-        IApplicationDbContext dbContext)
+        IApplicationDbContext dbContext,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _conversationRepository = conversationRepository;
         _currentUserService = currentUserService;
         _dbContext = dbContext;
+        _realtimePublisher = realtimePublisher;
     }
 
-    public async Task<Guid> Handle(
+    public async Task Handle(
         LeaveConversationCommand request,
         CancellationToken cancellationToken)
     {
@@ -43,6 +46,9 @@ public sealed class LeaveConversationCommandHandler
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return currentUserId;
+        await _realtimePublisher.ConversationMemberRemovedAsync(
+            conversation.Id,
+            currentUserId,
+            cancellationToken);
     }
 }

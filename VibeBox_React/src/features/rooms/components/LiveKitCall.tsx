@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PreJoin, type LocalUserChoices } from "@livekit/components-react";
 import { channelsApi } from "@/api/channelsApi";
-import { getErrorMessage } from "@/features/dashboard/utils/getErrorMessage";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 import {
     LiveKitSession,
     type LiveKitSessionDetails,

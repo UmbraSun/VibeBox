@@ -180,18 +180,6 @@ public sealed class ConversationRepository : IConversationRepository
             .ToListAsync(cancellationToken);
     }
 
-    public async Task<Guid> CreateGroupAsync(
-        Conversation conversation,
-        CancellationToken cancellationToken)
-    {
-        await _context.Conversations.AddAsync(
-            conversation,
-            cancellationToken);
-
-        await _context.SaveChangesAsync(cancellationToken);
-
-        return conversation.Id;
-    }
 
     public async Task<IReadOnlyDictionary<Guid, int>> GetUnreadCountsByUserIdAsync(
         Guid userId,

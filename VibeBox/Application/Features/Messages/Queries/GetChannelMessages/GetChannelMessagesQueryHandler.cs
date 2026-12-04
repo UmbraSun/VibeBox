@@ -3,6 +3,7 @@ using Application.Common.Interfaces;
 using Application.Common.Models;
 using Domain.Enums;
 using Application.Features.Messages.Common;
+using Application.Features.Spaces.Common;
 using MediatR;
 
 namespace Application.Features.Messages.Queries.GetChannelMessages;
@@ -12,18 +13,18 @@ public sealed class GetChannelMessagesQueryHandler
 {
     private readonly IMessageRepository _messageRepository;
     private readonly IMessageReactionRepository _reactionRepository;
-    private readonly ISpaceRepository _spaceRepository;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
     private readonly ICurrentUserService _currentUserService;
 
     public GetChannelMessagesQueryHandler(
         IMessageRepository messageRepository,
         IMessageReactionRepository reactionRepository,
-        ISpaceRepository spaceRepository,
+        SpaceAccessGuard spaceAccessGuard,
         ICurrentUserService currentUserService)
     {
         _messageRepository = messageRepository;
         _reactionRepository = reactionRepository;
-        _spaceRepository = spaceRepository;
+        _spaceAccessGuard = spaceAccessGuard;
         _currentUserService = currentUserService;
     }
 
@@ -39,29 +40,11 @@ public sealed class GetChannelMessagesQueryHandler
 
         var currentUserId = _currentUserService.UserId;
 
-        var channel = await _spaceRepository.GetChannelByIdAsync(
+        var channel = await _spaceAccessGuard.GetChannelAsync(
             request.ChannelId,
+            ChannelType.Text,
+            "Messages can only be retrieved from text channels.",
             cancellationToken);
-
-        if (channel is null)
-            throw new KeyNotFoundException("Channel was not found.");
-
-        if (channel.Type != ChannelType.Text)
-        {
-            throw new ConflictException(
-                "Messages can only be retrieved from text channels.");
-        }
-
-        var member = await _spaceRepository.GetMemberAsync(
-            channel.SpaceId,
-            currentUserId,
-            cancellationToken);
-
-        if (member is null)
-        {
-            throw new ForbiddenAccessException(
-                "You are not a member of this space.");
-        }
 
         var messages = await _messageRepository.GetByChannelAsync(
             channel.Id,

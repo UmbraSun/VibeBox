@@ -1,4 +1,5 @@
-﻿using Api.Extensions;
+﻿using Api.Contracts;
+using Api.Extensions;
 using Application.Common.Models;
 using Application.Features.Users.Commands.ChangePassword;
 using Application.Features.Users.Commands.Login;

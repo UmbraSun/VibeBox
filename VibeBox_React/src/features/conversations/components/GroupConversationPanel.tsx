@@ -6,7 +6,7 @@ import {
     type ConversationDetailsResponse,
 } from "@/api/conversationsApi";
 import { useUserSearch } from "@/features/conversations/hooks/useUserSearch";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 interface GroupConversationPanelProps {
     conversationId: string;

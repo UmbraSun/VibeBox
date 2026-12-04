@@ -4,7 +4,7 @@ import {
     type MessageResponse,
 } from "@/api/messagesApi";
 import { conversationsApi } from "@/api/conversationsApi";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 export const messageService = {
     async getMessages(channelId: string): Promise<MessageResponse[]> {

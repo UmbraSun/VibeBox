@@ -7,13 +7,16 @@ namespace Application.Features.Spaces.Commands.CreateSpace;
 public sealed class CreateSpaceCommandHandler
     : IRequestHandler<CreateSpaceCommand, Guid>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly ISpaceRepository _spaceRepository;
     private readonly ICurrentUserService _currentUserService;
 
     public CreateSpaceCommandHandler(
+        IApplicationDbContext dbContext,
         ISpaceRepository spaceRepository,
         ICurrentUserService currentUserService)
     {
+        _dbContext = dbContext;
         _spaceRepository = spaceRepository;
         _currentUserService = currentUserService;
     }
@@ -31,7 +34,7 @@ public sealed class CreateSpaceCommandHandler
             DateTime.UtcNow);
 
         await _spaceRepository.AddAsync(space, cancellationToken);
-        await _spaceRepository.SaveChangesAsync(cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return space.Id;
     }

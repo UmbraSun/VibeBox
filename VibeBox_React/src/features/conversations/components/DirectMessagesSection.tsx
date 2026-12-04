@@ -9,6 +9,12 @@ import { ConversationChat } from "@/features/messages/components/ConversationCha
 import { useConversations } from "@/features/conversations/hooks/useConversations";
 import { useUserSearch } from "@/features/conversations/hooks/useUserSearch";
 import { useMessageHub } from "@/features/messages/hooks/useMessageHub";
+import { ConversationListItem } from "@/features/conversations/components/ConversationListItem";
+import {
+    GroupCreationForm,
+    type SelectedGroupUser,
+} from "@/features/conversations/components/GroupCreationForm";
+import { getConversationName } from "@/features/conversations/utils/getConversationName";
 
 interface DirectMessagesSectionProps {
     selectedConversationId: string | null;
@@ -89,9 +95,7 @@ export function DirectMessagesSection({
         useState("");
     const [isGroupCreationOpen, setIsGroupCreationOpen] = useState(false);
     const [groupName, setGroupName] = useState("");
-    const [selectedGroupUsers, setSelectedGroupUsers] = useState<
-        { id: string; displayName: string }[]
-    >([]);
+    const [selectedGroupUsers, setSelectedGroupUsers] = useState<SelectedGroupUser[]>([]);
 
     const previousConversationIdsRef = useRef<Set<string>>(new Set());
 
@@ -114,24 +118,19 @@ export function DirectMessagesSection({
         previousConversationIdsRef.current = currentIds;
     }, [conversations, selectedConversationId, onSelectConversation]);
 
+    const selectedConversation = conversations.find(
+        (conversation) => conversation.id === selectedConversationId,
+    );
+
     useEffect(() => {
-        if (!selectedConversationId) return;
-
-        const selectedConversation = conversations.find(
-            (conversation) => conversation.id === selectedConversationId,
-        );
-
         if (!selectedConversation) return;
 
-        const name =
-            selectedConversation.type.toLowerCase() === "group"
-                ? selectedConversation.name ?? "Group"
-                : selectedConversation.otherUserDisplayName ?? "Conversation";
+        const name = getConversationName(selectedConversation);
 
         setSelectedConversationName((current) =>
             current === name ? current : name,
         );
-    }, [conversations, selectedConversationId]);
+    }, [selectedConversation]);
 
     async function handleSearchChange(value: string) {
         setSearch(value);
@@ -218,49 +217,18 @@ export function DirectMessagesSection({
                     </button>
 
                     {isGroupCreationOpen && (
-                        <div className="group-creation">
-                            <input
-                                type="text"
-                                value={groupName}
-                                onChange={(event) => setGroupName(event.target.value)}
-                                placeholder="Group name"
-                                maxLength={200}
-                            />
-
-                            <p className="direct-messages-hint">
-                                Select at least two participants.
-                            </p>
-
-                            {selectedGroupUsers.length > 0 && (
-                                <div className="group-selected-users">
-                                    {selectedGroupUsers.map((user) => (
-                                        <button
-                                            key={user.id}
-                                            type="button"
-                                            onClick={() =>
-                                                setSelectedGroupUsers((current) =>
-                                                    current.filter((item) => item.id !== user.id),
-                                                )
-                                            }
-                                        >
-                                            {user.displayName} ×
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-
-                            <button
-                                type="button"
-                                disabled={
-                                    isCreating ||
-                                    !groupName.trim() ||
-                                    selectedGroupUsers.length < 2
-                                }
-                                onClick={() => void handleCreateGroup()}
-                            >
-                                {isCreating ? "Creating..." : "Create group"}
-                            </button>
-                        </div>
+                        <GroupCreationForm
+                            groupName={groupName}
+                            selectedUsers={selectedGroupUsers}
+                            isCreating={isCreating}
+                            onGroupNameChange={setGroupName}
+                            onRemoveUser={(userId) =>
+                                setSelectedGroupUsers((current) =>
+                                    current.filter((user) => user.id !== userId),
+                                )
+                            }
+                            onCreate={() => void handleCreateGroup()}
+                        />
                     )}
 
                     <div className="direct-messages-search">
@@ -353,66 +321,14 @@ export function DirectMessagesSection({
                                         {type === "Direct" ? "Direct Messages" : "Groups"}
                                     </h3>
 
-                                    {items.map((conversation) => {
-                                        const name =
-                                            conversation.type.toLowerCase() === "group"
-                                                ? conversation.name ?? "Group"
-                                                : conversation.otherUserDisplayName ?? "Conversation";
-
-                                        return (
-                                            <button
-                                                key={conversation.id}
-                                                type="button"
-                                                className={
-                                                    selectedConversationId === conversation.id
-                                                        ? "direct-message-item active"
-                                                        : "direct-message-item"
-                                                }
-                                                onClick={() =>
-                                                    handleSelectConversation(
-                                                        conversation.id,
-                                                        name,
-                                                    )
-                                                }
-                                            >
-                                                <div className="direct-message-item-info">
-                                                    <div className="direct-message-item-title">
-                                                        <span className="direct-message-item-name">
-                                                            {name}
-                                                        </span>
-
-                                                        {conversation.unreadCount > 0 && (
-                                                            <span
-                                                                className="direct-message-unread-count"
-                                                                aria-label={`${conversation.unreadCount} unread messages`}
-                                                            >
-                                                                {conversation.unreadCount > 99
-                                                                    ? "99+"
-                                                                    : conversation.unreadCount}
-                                                            </span>
-                                                        )}
-                                                    </div>
-
-                                                    <span className="direct-message-item-preview">
-                                                        {conversation.lastMessageContent?.trim() ||
-                                                            (conversation.lastMessageHasAttachments
-                                                                ? "Attachment"
-                                                                : "No messages yet")}
-                                                    </span>
-                                                </div>
-
-                                                {(conversation.lastMessageCreatedAtUtc ??
-                                                    conversation.lastMessageAtUtc) && (
-                                                        <small className="direct-message-item-date">
-                                                            {new Date(
-                                                                conversation.lastMessageCreatedAtUtc ??
-                                                                conversation.lastMessageAtUtc!,
-                                                            ).toLocaleDateString()}
-                                                        </small>
-                                                    )}
-                                            </button>
-                                        );
-                                    })}
+                                    {items.map((conversation) => (
+                                        <ConversationListItem
+                                            key={conversation.id}
+                                            conversation={conversation}
+                                            isActive={selectedConversationId === conversation.id}
+                                            onSelect={handleSelectConversation}
+                                        />
+                                    ))}
                                 </div>
                             );
                         })}
@@ -431,14 +347,10 @@ export function DirectMessagesSection({
                             conversationId={selectedConversationId}
                             conversationName={selectedConversationName}
                             conversationType={
-                                conversations.find(
-                                    (conversation) => conversation.id === selectedConversationId,
-                                )?.type ?? "Direct"
+                                selectedConversation?.type ?? "Direct"
                             }
                             lastReadAtUtc={
-                                conversations.find(
-                                    (conversation) => conversation.id === selectedConversationId,
-                                )?.lastReadAtUtc ?? null
+                                selectedConversation?.lastReadAtUtc ?? null
                             }
                             onLeaveGroup={() => {
                                 onSelectConversation(null);
@@ -447,9 +359,7 @@ export function DirectMessagesSection({
                             }}
                             onConversationRead={handleConversationUpdated}
                             unreadCount={
-                                conversations.find(
-                                    (conversation) => conversation.id === selectedConversationId,
-                                )?.unreadCount ?? 0
+                                selectedConversation?.unreadCount ?? 0
                             }
                         />
                     ) : (

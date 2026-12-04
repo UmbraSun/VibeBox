@@ -4,7 +4,7 @@ import {
     spacesApi,
     type SpaceMember,
 } from "@/api/spacesApi";
-import { getErrorMessage } from "@/features/dashboard/utils/getErrorMessage";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 export function useSpaceMembers(selectedSpaceId: string) {
     const [members, setMembers] = useState<SpaceMember[]>([]);

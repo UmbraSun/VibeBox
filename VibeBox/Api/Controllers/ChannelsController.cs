@@ -30,13 +30,8 @@ public sealed class ChannelsController : ControllerBase
         Guid channelId,
         CancellationToken cancellationToken)
     {
-        var result = await _sender.Send(
+        return Ok(await _sender.Send(
             new CreateLiveKitTokenCommand(channelId),
-            cancellationToken);
-
-        return Ok(new LiveKitTokenResponse(
-            result.ServerUrl,
-            result.ParticipantToken,
-            result.RoomName));
+            cancellationToken));
     }
 }

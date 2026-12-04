@@ -1,11 +1,11 @@
 ﻿using Application.Common.Interfaces;
-using Domain.Entities;
+using Application.Common.Models;
 using MediatR;
 
 namespace Application.Features.Spaces.Queries.GetMySpaces;
 
 public sealed class GetMySpacesQueryHandler
-    : IRequestHandler<GetMySpacesQuery, IReadOnlyList<Space>>
+    : IRequestHandler<GetMySpacesQuery, IReadOnlyList<SpaceResponse>>
 {
     private readonly ISpaceRepository _spaceRepository;
     private readonly ICurrentUserService _currentUserService;
@@ -18,12 +18,14 @@ public sealed class GetMySpacesQueryHandler
         _currentUserService = currentUserService;
     }
 
-    public Task<IReadOnlyList<Space>> Handle(
+    public async Task<IReadOnlyList<SpaceResponse>> Handle(
         GetMySpacesQuery request,
         CancellationToken cancellationToken)
     {
-        return _spaceRepository.GetByUserIdAsync(
+        var spaces = await _spaceRepository.GetByUserIdAsync(
             _currentUserService.UserId,
             cancellationToken);
+
+        return spaces.Select(SpaceResponse.From).ToList();
     }
 }

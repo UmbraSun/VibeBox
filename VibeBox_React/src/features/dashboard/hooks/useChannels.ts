@@ -5,7 +5,7 @@ import {
     type ChannelSummary,
     type ChannelType,
 } from "@/api/spacesApi";
-import { getErrorMessage } from "@/features/dashboard/utils/getErrorMessage";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 export function useChannels(selectedSpaceId: string) {
     const [channels, setChannels] = useState<ChannelSummary[]>([]);

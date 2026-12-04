@@ -10,15 +10,18 @@ namespace Application.Features.Users.Commands.Refresh;
 public sealed class RefreshAccessTokenHandler
     : IRequestHandler<RefreshAccessTokenCommand, LoginResponse>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly ITokenService _tokenService;
     private readonly JwtSettings _jwtSettings;
 
     public RefreshAccessTokenHandler(
+        IApplicationDbContext dbContext,
         IRefreshTokenRepository refreshTokenRepository,
         ITokenService tokenService,
         IOptions<JwtSettings> jwtSettings)
     {
+        _dbContext = dbContext;
         _refreshTokenRepository = refreshTokenRepository;
         _tokenService = tokenService;
         _jwtSettings = jwtSettings.Value;
@@ -63,8 +66,7 @@ public sealed class RefreshAccessTokenHandler
             replacement,
             cancellationToken);
 
-        await _refreshTokenRepository.SaveChangesAsync(
-            cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         var accessToken = _tokenService.CreateAccessToken(
             currentToken.User);

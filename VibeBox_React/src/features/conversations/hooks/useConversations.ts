@@ -4,7 +4,7 @@ import {
     type ConversationDetailsResponse,
     type ConversationSummaryResponse,
 } from "@/api/conversationsApi";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 export function useConversations() {
     const [conversations, setConversations] = useState<

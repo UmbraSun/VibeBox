@@ -11,15 +11,18 @@ public sealed class RenameConversationCommandHandler
     private readonly IConversationRepository _conversationRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _dbContext;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public RenameConversationCommandHandler(
         IConversationRepository conversationRepository,
         ICurrentUserService currentUserService,
-        IApplicationDbContext dbContext)
+        IApplicationDbContext dbContext,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _conversationRepository = conversationRepository;
         _currentUserService = currentUserService;
         _dbContext = dbContext;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task Handle(
@@ -48,5 +51,7 @@ public sealed class RenameConversationCommandHandler
         conversation.Rename(name);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _realtimePublisher.ConversationUpdatedAsync(conversation.Id, cancellationToken);
     }
 }

@@ -8,13 +8,16 @@ namespace Application.Features.Users.Commands.Register;
 public sealed class RegisterUserHandler
     : IRequestHandler<RegisterUserCommand, Guid>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly IUserRepository _userRepository;
     private readonly IPasswordHasher _passwordHasher;
 
     public RegisterUserHandler(
+        IApplicationDbContext dbContext,
         IUserRepository userRepository,
         IPasswordHasher passwordHasher)
     {
+        _dbContext = dbContext;
         _userRepository = userRepository;
         _passwordHasher = passwordHasher;
     }
@@ -35,6 +38,7 @@ public sealed class RegisterUserHandler
             DateTime.UtcNow);
 
         await _userRepository.AddAsync(user, cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return user.Id;
     }

@@ -7,7 +7,7 @@ import {
 } from "@microsoft/signalr";
 import { useAuthStore } from "@/features/auth/store/authStore";
 import type { MessageResponse } from "@/api/messagesApi";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 type ConnectionStatus =
     | "disconnected"

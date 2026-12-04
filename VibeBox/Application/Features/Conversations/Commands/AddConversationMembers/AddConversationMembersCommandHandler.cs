@@ -15,6 +15,7 @@ public sealed class AddConversationMembersCommandHandler
     private readonly IApplicationDbContext _dbContext;
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public AddConversationMembersCommandHandler(
         IConversationRepository conversationRepository,
@@ -22,7 +23,8 @@ public sealed class AddConversationMembersCommandHandler
         ICurrentUserService currentUserService,
         IApplicationDbContext dbContext,
         INotificationRepository notificationRepository,
-        IUserNotificationPublisher notificationPublisher)
+        IUserNotificationPublisher notificationPublisher,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _conversationRepository = conversationRepository;
         _userRepository = userRepository;
@@ -30,6 +32,7 @@ public sealed class AddConversationMembersCommandHandler
         _dbContext = dbContext;
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task Handle(
@@ -85,5 +88,7 @@ public sealed class AddConversationMembersCommandHandler
         await _notificationPublisher.PublishChangedAsync(
             request.UserIds,
             cancellationToken);
+
+        await _realtimePublisher.ConversationUpdatedAsync(conversation.Id, cancellationToken);
     }
 }

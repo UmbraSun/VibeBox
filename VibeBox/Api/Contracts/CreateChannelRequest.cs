@@ -1,6 +1,6 @@
 ﻿using Domain.Enums;
 
-namespace Application.Common.Models;
+namespace Api.Contracts;
 
 public sealed record CreateChannelRequest(
     string Name,

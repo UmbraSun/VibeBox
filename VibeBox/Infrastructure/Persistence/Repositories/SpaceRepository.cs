@@ -109,10 +109,4 @@ public sealed class SpaceRepository : ISpaceRepository
                 channel => channel.Id == channelId,
                 cancellationToken);
     }
-
-    public async Task SaveChangesAsync(
-        CancellationToken cancellationToken)
-    {
-        await _context.SaveChangesAsync(cancellationToken);
-    }
 }
