@@ -48,3 +48,7 @@ SignalR is used for notifications about new/edited/deleted messages, reactions, 
 ## Notifications
 
 User notifications (mentions, replies, membership additions) are created by the Application command handlers in the same transaction as the action that triggers them. After saving, `IUserNotificationPublisher` (implemented in `Api` with SignalR) sends `NotificationsChanged` to the recipients' user groups; clients then refetch the list and unread count over HTTP. Notifications are only returned while the user still has access to their space or conversation.
+
+## Deployment
+
+Production is a single-host Docker Compose stack (`deploy/`): Caddy serves the client and reverse-proxies the API on the same origin with automatic HTTPS; PostgreSQL and S3-compatible storage (RustFS) run in the stack; LiveKit is external. The API runs as a single instance (the SignalR connection registry is in memory), exposes `/health/live` and `/health/ready`, applies built-in rate limiting, and writes JSON logs. Details: [DEPLOYMENT.md](DEPLOYMENT.md).

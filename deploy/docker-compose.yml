@@ -1,0 +1,116 @@
+# VibeBox production stack for a single host. Usage: see docs/DEPLOYMENT.md.
+name: vibebox
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  storage:
+    image: rustfs/rustfs:latest
+    restart: unless-stopped
+    environment:
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+    volumes:
+      - storage_data:/data
+    logging: *logging
+
+  # Creates the attachments bucket on first start, then exits.
+  storage-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      - storage
+    environment:
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+      BUCKET: ${STORAGE_BUCKET}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for attempt in $$(seq 1 30); do
+          if aws --endpoint-url http://storage:9000 s3api head-bucket --bucket "$$BUCKET" 2>/dev/null ||
+             aws --endpoint-url http://storage:9000 s3api create-bucket --bucket "$$BUCKET" >/dev/null 2>&1; then
+            echo "Bucket $$BUCKET is ready."
+            exit 0
+          fi
+          sleep 2
+        done
+        echo "Object storage did not become available." >&2
+        exit 1
+    logging: *logging
+
+  api:
+    build:
+      context: ../VibeBox
+      dockerfile: Api/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Trust X-Forwarded-For/Proto from the reverse proxy; the API port is not published outside the stack.
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+      ConnectionStrings__PostgreSQL: Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      Jwt__Issuer: VibeBox
+      Jwt__Audience: VibeBox.Client
+      Jwt__SecretKey: ${JWT_SECRET_KEY}
+      Jwt__AccessTokenLifetimeMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+      Jwt__RefreshTokenLifetimeDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
+      ObjectStorage__ServiceUrl: http://storage:9000
+      ObjectStorage__BucketName: ${STORAGE_BUCKET}
+      ObjectStorage__AccessKey: ${STORAGE_ACCESS_KEY}
+      ObjectStorage__SecretKey: ${STORAGE_SECRET_KEY}
+      ObjectStorage__Region: us-east-1
+      LiveKit__Url: ${LIVEKIT_URL}
+      LiveKit__ApiKey: ${LIVEKIT_API_KEY}
+      LiveKit__ApiSecret: ${LIVEKIT_API_SECRET}
+    logging: *logging
+
+  web:
+    build:
+      context: ../VibeBox_React
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  postgres_data:
+  storage_data:
+  caddy_data:
+  caddy_config:

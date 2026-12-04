@@ -1,0 +1,23 @@
+# Serves the React client and proxies the API on the same origin. Caddy obtains and renews
+# the TLS certificate for {$DOMAIN} automatically and redirects HTTP to HTTPS.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@backend path /api/* /hubs/* /health/*
+	handle @backend {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

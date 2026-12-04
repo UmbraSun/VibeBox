@@ -1,5 +1,6 @@
 ﻿using Application.Common.Exceptions;
 using FluentValidation;
+using Microsoft.AspNetCore.Diagnostics;
 
 namespace Api.Extensions;
 
@@ -7,12 +8,14 @@ public static class ExceptionHandlingExtensions
 {
     public static void UseExceptionHandling(this WebApplication app)
     {
-        app.UseExceptionHandler(errorApp =>
+        app.UseExceptionHandler(new ExceptionHandlerOptions
         {
-            errorApp.Run(async context =>
+            // Expected business outcomes become 4xx responses; only unexpected failures are logged as errors.
+            SuppressDiagnosticsCallback = context => IsExpected(context.Exception),
+            ExceptionHandler = async context =>
             {
                 var exception = context.Features
-                    .Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()
+                    .Get<IExceptionHandlerFeature>()
                     ?.Error;
 
                 switch (exception)
@@ -113,7 +116,14 @@ public static class ExceptionHandlingExtensions
                             break;
                         }
                 }
-            });
+            }
         });
     }
+
+    private static bool IsExpected(Exception exception) =>
+        exception is ValidationException
+            or ConflictException
+            or UnauthorizedAccessException
+            or KeyNotFoundException
+            or ForbiddenAccessException;
 }

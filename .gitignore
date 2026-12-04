@@ -136,3 +136,6 @@ secrets/
 *.rej
 /VibeBox/Api/appsettings.Development.json
 /CLAUDE.md
+
+# Deployment
+deploy/backups/

@@ -59,7 +59,7 @@ Not covered (by decision, revisit if needed): mentions added by editing a messag
 
 ### 4. Reliability and Performance
 
-Measured against a separate inflated database (60 users, ~812k messages, 1,000 SignalR connections) with throwaway Node scripts; no test projects were added. Implemented, pending manual verification:
+Measured against a separate inflated database (60 users, ~812k messages, 1,000 SignalR connections) with throwaway Node scripts; no test projects were added. Completed and manually verified:
 
 - Writes: ~1,000 channel and ~1,300 conversation messages/s at concurrency 20 (p95 ~30 ms). All history, conversation list, unread and notification reads p95 ≤ 52 ms.
 - Deep pagination (confirmed bottleneck, fixed): the keyset cursor predicate now carries a redundant `CreatedAtUtc <= cursor` bound so PostgreSQL seeks the `(…, CreatedAtUtc)` index instead of scanning from the newest row: 202 ms → 0.1 ms for channel and conversation history and notifications.
@@ -76,16 +76,18 @@ Known limitations (by decision, revisit when needed):
 
 ### 5. Preparation for Deployment
 
-- Prepare configurations for Development and Production environments.
-- Set up secure storage for secrets.
-- Prepare the deployment of the backend and frontend.
-- Deploy PostgreSQL and Object Storage.
-- Configure HTTPS, CORS, and request rate limiting.
-- Add health checks.
-- Set up structured logging.
-- Implement basic monitoring.
-- Define a backup and recovery strategy for PostgreSQL.
-- Verify the functionality of authorization, file uploads, and video calls in the target environment.
+Target: one Docker Compose stack on a VPS, using built-in ASP.NET Core features only (no new packages). See [DEPLOYMENT.md](DEPLOYMENT.md). Implemented and verified locally in containers:
+
+- Stack (`deploy/`): Caddy (serves the React build, proxies `/api`, `/hubs`, `/health`, automatic HTTPS, HSTS and security headers), API, PostgreSQL 18, RustFS with a one-shot bucket initializer; LiveKit stays external (LiveKit Cloud). Dockerfiles for the API (non-root, multi-stage) and the client.
+- Configuration: `appsettings.Production.json` (JSON console logs); secrets only in the server's `deploy/.env`, passed as environment variables; the API fails at startup on a JWT key shorter than 32 bytes.
+- HTTPS and proxy: TLS terminates at Caddy; the API trusts forwarded headers and redirects to HTTPS only in Development.
+- CORS: same origin in production; extra origins from `Cors:AllowedOrigins`, defaulting to the Vite dev server in Development.
+- Rate limiting: per user/IP global limit, stricter limits for auth endpoints and uploads, `429` with `Retry-After`.
+- Health checks: `/health/live` and `/health/ready` (PostgreSQL and object storage).
+- Logging and monitoring: structured JSON logs with rotation; expected 4xx exceptions no longer logged as errors; container restart policies; external uptime monitoring of `/health/ready`.
+- Backups: daily `pg_dump` script with retention, documented restore, attachment volume backup guidance.
+
+Remaining on the target host: deploy with a real domain and certificate, then verify login, uploads, and a video call there.
 
 ### 6. Further Platform Development
 
@@ -113,6 +115,6 @@ Do not implement prematurely without a proven need:
 
 ## Current Development Status
 
-Stages 1 (video calls), 2 (messaging), and 3 (notifications) are complete. Stage 4 (reliability and performance) is implemented.
+Stages 1 (video calls), 2 (messaging), 3 (notifications), and 4 (reliability and performance) are complete. Stage 5 (deployment preparation) is implemented and verified locally in containers.
 
-**Next Steps:** Manually verify Stage 4 (new messages appear for other viewers without reload; a removed member stops seeing new messages), then proceed to Stage 5 (deployment preparation).
+**Next Steps:** Deploy to the target VPS and verify there (see [DEPLOYMENT.md](DEPLOYMENT.md)), then Stage 6.

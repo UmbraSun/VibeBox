@@ -1,5 +1,6 @@
 ﻿using Api.Hubs;
 using Infrastructure.Persistence;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
 
 namespace Api.Extensions;
@@ -11,21 +12,33 @@ public static class WebApplicationExtensions
     {
         app.UseExceptionHandling();
 
+        // In production TLS terminates at the reverse proxy, which also redirects HTTP to HTTPS.
         if (app.Environment.IsDevelopment())
         {
             app.UseSwagger();
             app.UseSwaggerUI();
+            app.UseHttpsRedirection();
         }
 
-        app.UseHttpsRedirection();
-
-        app.UseCors("ReactClient");
+        app.UseCors(DependencyInjectionExtensions.CorsPolicyName);
 
         app.UseAuthentication();
+        app.UseRateLimiter();
         app.UseAuthorization();
 
         app.MapControllers();
         app.MapHub<MessageHub>("/hubs/messages");
+
+        app.MapHealthChecks("/health/live", new HealthCheckOptions
+        {
+            Predicate = _ => false
+        });
+
+        app.MapHealthChecks("/health/ready", new HealthCheckOptions
+        {
+            Predicate = registration =>
+                registration.Tags.Contains(DependencyInjectionExtensions.ReadinessTag)
+        });
 
         return app;
     }

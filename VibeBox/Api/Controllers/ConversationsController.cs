@@ -1,4 +1,5 @@
 ﻿using Api.Contracts.Conversations;
+using Api.Extensions;
 using Api.Services;
 using Api.Contracts.Messages;
 using Api.Hubs;
@@ -22,6 +23,7 @@ using Application.Features.Messages.Commands.UploadMessageAttachment;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Api.Controllers;
@@ -160,6 +162,7 @@ public sealed class ConversationsController : ControllerBase
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(160 * 1024 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 160 * 1024 * 1024)]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
