@@ -135,3 +135,4 @@ secrets/
 *.orig
 *.rej
 /VibeBox/Api/appsettings.Development.json
+/CLAUDE.md
