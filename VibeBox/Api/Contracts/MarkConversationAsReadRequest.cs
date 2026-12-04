@@ -1,3 +1,3 @@
-﻿namespace Api.Contracts.Conversations;
+﻿namespace Api.Contracts;
 
 public sealed record MarkConversationAsReadRequest(DateTime ReadAtUtc);

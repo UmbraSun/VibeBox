@@ -21,6 +21,7 @@ import { useAuthStore } from "@/features/auth/store/authStore";
 import { getCurrentUserId } from "@/features/messages/utils/tokenUtils";
 import { applyReactionChange } from "@/features/messages/utils/reactionUtils";
 
+import { getErrorMessage } from "@/utils/getErrorMessage";
 const PAGE_SIZE = 50;
 const HUB_REFRESH_DELAY = 100;
 const RECENT_REFRESH_WINDOW = 500;
@@ -30,13 +31,6 @@ type ConnectionStatus =
     | "connecting"
     | "connected"
     | "error";
-
-function getErrorMessage(
-    error: unknown,
-    fallback: string,
-): string {
-    return error instanceof Error ? error.message : fallback;
-}
 
 export function useConversationMessages(conversationId: string) {
     const accessToken = useAuthStore((state) => state.accessToken);
@@ -378,9 +372,7 @@ export function useConversationMessages(conversationId: string) {
                 setMessages((current) => applyMessageEdit(current, result));
             } catch (requestError: unknown) {
                 setError(
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Unable to edit message.",
+                    getErrorMessage(requestError, "Unable to edit message."),
                 );
                 throw requestError;
             }

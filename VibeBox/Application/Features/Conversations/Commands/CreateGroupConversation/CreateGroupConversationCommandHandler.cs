@@ -8,24 +8,30 @@ namespace Application.Features.Conversations.Commands.CreateGroupConversation;
 public sealed class CreateGroupConversationCommandHandler
     : IRequestHandler<CreateGroupConversationCommand, Guid>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly IConversationRepository _conversationRepository;
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public CreateGroupConversationCommandHandler(
+        IApplicationDbContext dbContext,
         IConversationRepository conversationRepository,
         IUserRepository userRepository,
         ICurrentUserService currentUserService,
         INotificationRepository notificationRepository,
-        IUserNotificationPublisher notificationPublisher)
+        IUserNotificationPublisher notificationPublisher,
+        IRealtimeEventPublisher realtimePublisher)
     {
+        _dbContext = dbContext;
         _conversationRepository = conversationRepository;
         _userRepository = userRepository;
         _currentUserService = currentUserService;
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<Guid> Handle(
@@ -91,15 +97,15 @@ public sealed class CreateGroupConversationCommandHandler
                 conversation.Id,
                 now)));
 
-        // Saves the conversation together with the notifications added above.
-        var conversationId = await _conversationRepository.CreateGroupAsync(
-            conversation,
-            cancellationToken);
+        await _conversationRepository.AddAsync(conversation, cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         await _notificationPublisher.PublishChangedAsync(
             request.UserIds,
             cancellationToken);
 
-        return conversationId;
+        await _realtimePublisher.ConversationUpdatedAsync(conversation.Id, cancellationToken);
+
+        return conversation.Id;
     }
 }

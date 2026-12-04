@@ -15,6 +15,12 @@ Main projects of the solution:
 
 Dependency direction: `Api` and `Infrastructure` use `Application`; `Application` uses `Domain`. `Domain` does not depend on external layers.
 
+Conventions:
+
+- Controllers only map HTTP requests (records in `Api/Contracts`) to MediatR commands/queries and return their results; handlers return response models.
+- Repositories add, remove, and query; the handler commits through `IApplicationDbContext.SaveChangesAsync` (one unit of work per command). The only exception is creating a direct conversation, which saves to detect a concurrent duplicate through the unique constraint.
+- Space and channel membership checks go through `SpaceAccessGuard` (404 → 409 wrong channel type → 403).
+
 ### Frontend
 
 React + TypeScript + Vite. The source code is located in `VibeBox_React/src`, an alias is used `@` for import from `src`.
@@ -48,6 +54,8 @@ Deletion of objects from the storage is performed through the Outbox. Worker pic
 ## Realtime
 
 SignalR is used for notifications about new/edited/deleted messages, reactions, and conversation updates. The persistent state of messages is stored in PostgreSQL; SignalR is not a history storage.
+
+Command handlers publish these events after saving through `IRealtimeEventPublisher` (Application), implemented in `Api` with the hub context. Delivery is best effort: a failed push is logged and does not fail the request, since clients reload state on reconnect.
 
 `MessageCreated` carries the full message, mapped once on the server, so viewers add it without refetching history. When a member is removed from a space or a conversation (or leaves it), their connections are removed from the affected channel/conversation groups at once, using an in-memory registry of each user's hub connections; this assumes a single API instance.
 

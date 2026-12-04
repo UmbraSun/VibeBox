@@ -76,6 +76,8 @@ public interface IConversationRepository
     /// <summary>
     /// Creates a direct conversation between two users if it does not already exist. If the conversation exists, it returns the existing conversation's ID; otherwise, it creates a new conversation and returns its ID.
     /// </summary>
+    /// <remarks>Unlike other repository methods, this one saves: a concurrent create is detected by the unique
+    /// constraint violation at save time, and the existing conversation is returned instead.</remarks>
     /// <param name="conversation">The conversation to create.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
@@ -98,16 +100,6 @@ public interface IConversationRepository
     /// </summary>
     Task<IReadOnlyList<User>> GetMemberUsersAsync(
         Guid conversationId,
-        CancellationToken cancellationToken);
-
-    /// <summary>
-    /// Creates a new group conversation with the specified details and returns its unique identifier. This method is intended for scenarios where a new group conversation needs to be created, and it ensures that the conversation is properly initialized and stored in the repository.
-    /// </summary>
-    /// <param name="conversation">The conversation to create.</param>
-    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
-    /// <returns>A task representing the asynchronous operation.</returns>
-    Task<Guid> CreateGroupAsync(
-        Conversation conversation,
         CancellationToken cancellationToken);
 
     /// <summary>

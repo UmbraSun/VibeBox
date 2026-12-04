@@ -26,7 +26,6 @@ public sealed class UserRepository : IUserRepository
         CancellationToken cancellationToken)
     {
         await _context.Users.AddAsync(user, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public Task<User?> GetByEmailAsync(

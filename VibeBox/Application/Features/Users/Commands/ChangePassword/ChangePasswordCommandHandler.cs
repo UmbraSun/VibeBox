@@ -10,6 +10,7 @@ namespace Application.Features.Users.Commands.ChangePassword;
 public sealed class ChangePasswordCommandHandler
     : IRequestHandler<ChangePasswordCommand, LoginResponse>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly IUserRepository _userRepository;
     private readonly IRefreshTokenRepository _refreshTokenRepository;
     private readonly IPasswordHasher _passwordHasher;
@@ -17,12 +18,14 @@ public sealed class ChangePasswordCommandHandler
     private readonly AuthTokenIssuer _tokenIssuer;
 
     public ChangePasswordCommandHandler(
+        IApplicationDbContext dbContext,
         IUserRepository userRepository,
         IRefreshTokenRepository refreshTokenRepository,
         IPasswordHasher passwordHasher,
         ICurrentUserService currentUserService,
         AuthTokenIssuer tokenIssuer)
     {
+        _dbContext = dbContext;
         _userRepository = userRepository;
         _refreshTokenRepository = refreshTokenRepository;
         _passwordHasher = passwordHasher;
@@ -64,7 +67,7 @@ public sealed class ChangePasswordCommandHandler
 
         var response = await _tokenIssuer.IssueAsync(user, cancellationToken);
 
-        await _refreshTokenRepository.SaveChangesAsync(cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return response;
     }

@@ -9,6 +9,7 @@ import type {
     MessageReactionChangedEvent,
     MessageUpdatedEvent,
 } from "./useMessageHub";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 import {
     applyMessageEdit,
     mergeMessages,
@@ -38,9 +39,7 @@ export function useChannelMessages(channelId: string) {
             setError(null);
         } catch (requestError: unknown) {
             setError(
-                requestError instanceof Error
-                    ? requestError.message
-                    : "Unable to load messages.",
+                getErrorMessage(requestError, "Unable to load messages."),
             );
         } finally {
             setIsLoading(false);
@@ -67,12 +66,7 @@ export function useChannelMessages(channelId: string) {
                 );
                 await loadMessages();
             } catch (requestError: unknown) {
-                const message =
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Unable to send message.";
-
-                setError(message);
+                setError(getErrorMessage(requestError, "Unable to send message."));
                 throw requestError;
             } finally {
                 setIsSending(false);
@@ -101,12 +95,7 @@ export function useChannelMessages(channelId: string) {
                 );
                 await loadMessages();
             } catch (requestError: unknown) {
-                const message =
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Unable to upload attachments.";
-
-                setError(message);
+                setError(getErrorMessage(requestError, "Unable to upload attachments."));
                 throw requestError;
             } finally {
                 setIsSending(false);
@@ -124,12 +113,7 @@ export function useChannelMessages(channelId: string) {
 
                 setMessages((current) => removeMessage(current, messageId));
             } catch (requestError: unknown) {
-                const message =
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Unable to delete message.";
-
-                setError(message);
+                setError(getErrorMessage(requestError, "Unable to delete message."));
                 throw requestError;
             }
         },
@@ -150,9 +134,7 @@ export function useChannelMessages(channelId: string) {
                 setMessages((current) => applyMessageEdit(current, result));
             } catch (requestError: unknown) {
                 setError(
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Unable to edit message.",
+                    getErrorMessage(requestError, "Unable to edit message."),
                 );
                 throw requestError;
             }
@@ -174,9 +156,7 @@ export function useChannelMessages(channelId: string) {
                 await loadMessages();
             } catch (requestError: unknown) {
                 setError(
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Unable to toggle reaction.",
+                    getErrorMessage(requestError, "Unable to toggle reaction."),
                 );
             }
         },

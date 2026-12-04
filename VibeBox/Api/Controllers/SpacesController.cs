@@ -1,5 +1,5 @@
-﻿using Application.Common.Models;
-using Api.Services;
+﻿using Api.Contracts;
+using Application.Common.Models;
 using Application.Features.Spaces.Commands.AddSpaceMember;
 using Application.Features.Spaces.Commands.CreateChannel;
 using Application.Features.Spaces.Commands.CreateSpace;
@@ -23,14 +23,10 @@ namespace Api.Controllers;
 public sealed class SpacesController : ControllerBase
 {
     private readonly ISender _sender;
-    private readonly MessageHubGroupEvictor _groupEvictor;
 
-    public SpacesController(
-        ISender sender,
-        MessageHubGroupEvictor groupEvictor)
+    public SpacesController(ISender sender)
     {
         _sender = sender;
-        _groupEvictor = groupEvictor;
     }
 
     /// <summary>
@@ -62,17 +58,7 @@ public sealed class SpacesController : ControllerBase
     public async Task<ActionResult<IReadOnlyList<SpaceResponse>>> GetMySpaces(
         CancellationToken cancellationToken)
     {
-        var spaces = await _sender.Send(new GetMySpacesQuery(), cancellationToken);
-
-        var response = spaces
-            .Select(space => new SpaceResponse(
-                space.Id,
-                space.Name,
-                space.OwnerId,
-                space.CreatedAtUtc))
-            .ToList();
-
-        return Ok(response);
+        return Ok(await _sender.Send(new GetMySpacesQuery(), cancellationToken));
     }
 
     /// <summary>
@@ -89,19 +75,7 @@ public sealed class SpacesController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var members = await _sender.Send(new GetSpaceMembersQuery(id), cancellationToken);
-
-        var response = members
-            .Select(member => new SpaceMemberResponse(
-                member.UserId,
-                member.User.Email,
-                member.User.DisplayName,
-                member.User.AvatarId,
-                member.Role.ToString(),
-                member.JoinedAtUtc))
-            .ToList();
-
-        return Ok(response);
+        return Ok(await _sender.Send(new GetSpaceMembersQuery(id), cancellationToken));
     }
 
     /// <summary>
@@ -153,8 +127,6 @@ public sealed class SpacesController : ControllerBase
             new RemoveSpaceMemberCommand(id, userId),
             cancellationToken);
 
-        await _groupEvictor.EvictFromSpaceAsync(userId, id, cancellationToken);
-
         return NoContent();
     }
 
@@ -198,19 +170,6 @@ public sealed class SpacesController : ControllerBase
         Guid id,
         CancellationToken cancellationToken)
     {
-        var channels = await _sender.Send(
-            new GetSpaceChannelsQuery(id),
-            cancellationToken);
-
-        var response = channels
-            .Select(channel => new ChannelResponse(
-                channel.Id,
-                channel.SpaceId,
-                channel.Name,
-                channel.Type,
-                channel.CreatedAtUtc))
-            .ToList();
-
-        return Ok(response);
+        return Ok(await _sender.Send(new GetSpaceChannelsQuery(id), cancellationToken));
     }
 }

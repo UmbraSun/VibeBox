@@ -8,6 +8,7 @@ using Domain.Enums;
 using FluentValidation;
 using Application.Common.Models;
 using Application.Features.Messages.Common;
+using Application.Features.Spaces.Common;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.UploadMessageAttachment;
@@ -33,7 +34,7 @@ public sealed class UploadMessageAttachmentCommandHandler
         };
 
     private readonly IMessageRepository _messageRepository;
-    private readonly ISpaceRepository _spaceRepository;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _context;
     private readonly IObjectStorageService _objectStorage;
@@ -41,20 +42,22 @@ public sealed class UploadMessageAttachmentCommandHandler
     private readonly MessageNotificationFactory _notificationFactory;
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public UploadMessageAttachmentCommandHandler(
         IMessageRepository messageRepository,
-        ISpaceRepository spaceRepository,
+        SpaceAccessGuard spaceAccessGuard,
         ICurrentUserService currentUserService,
         IApplicationDbContext context,
         IObjectStorageService objectStorage,
         IConversationRepository conversationRepository,
         MessageNotificationFactory notificationFactory,
         INotificationRepository notificationRepository,
-        IUserNotificationPublisher notificationPublisher)
+        IUserNotificationPublisher notificationPublisher,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _messageRepository = messageRepository;
-        _spaceRepository = spaceRepository;
+        _spaceAccessGuard = spaceAccessGuard;
         _currentUserService = currentUserService;
         _context = context;
         _objectStorage = objectStorage;
@@ -62,6 +65,7 @@ public sealed class UploadMessageAttachmentCommandHandler
         _notificationFactory = notificationFactory;
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<MessageResponse> Handle(
@@ -89,25 +93,11 @@ public sealed class UploadMessageAttachmentCommandHandler
 
         if (request.ChannelId.HasValue)
         {
-            channel = await _spaceRepository.GetChannelByIdAsync(
+            channel = await _spaceAccessGuard.GetChannelAsync(
                 request.ChannelId.Value,
+                ChannelType.Text,
+                "Attachments can only be sent to text channels.",
                 cancellationToken);
-
-            if (channel is null)
-                throw new KeyNotFoundException("Channel was not found.");
-
-            if (channel.Type != ChannelType.Text)
-                throw new ConflictException(
-                    "Attachments can only be sent to text channels.");
-
-            var member = await _spaceRepository.GetMemberAsync(
-                channel.SpaceId,
-                currentUserId,
-                cancellationToken);
-
-            if (member is null)
-                throw new ForbiddenAccessException(
-                    "You are not a member of this space.");
         }
         else
         {
@@ -317,10 +307,14 @@ public sealed class UploadMessageAttachmentCommandHandler
             notifications.Select(notification => notification.UserId),
             cancellationToken);
 
-        return await MessageResponseMapper.LoadNewMessageAsync(
+        var response = await MessageResponseMapper.LoadNewMessageAsync(
             _messageRepository,
             messageId,
             cancellationToken);
+
+        await _realtimePublisher.MessageCreatedAsync(new MessageLocation(request.ChannelId, request.ConversationId), response, cancellationToken);
+
+        return response;
     }
 
     private static string NormalizeFileName(string fileName)

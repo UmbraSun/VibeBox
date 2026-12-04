@@ -1,6 +1,7 @@
 ﻿using Application.Common.Behaviors;
 using Application.Features.Messages.Common;
 using Application.Features.Notifications.Common;
+using Application.Features.Spaces.Common;
 using Application.Features.Users.Common;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<OwnMessageAccessor>();
         services.AddScoped<MessageNotificationFactory>();
         services.AddScoped<AuthTokenIssuer>();
+        services.AddScoped<SpaceAccessGuard>();
 
         return services;
     }

@@ -144,6 +144,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<ICurrentUserService, CurrentUserService>();
         services.AddScoped<IUserNotificationPublisher, SignalRNotificationPublisher>();
         services.AddScoped<MessageHubGroupEvictor>();
+        services.AddScoped<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
         services.AddSingleton<HubConnectionRegistry>();
     }
 

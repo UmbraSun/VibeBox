@@ -5,6 +5,7 @@ using Domain.Entities;
 using Domain.Enums;
 using Application.Common.Models;
 using Application.Features.Messages.Common;
+using Application.Features.Spaces.Common;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.SendMessage;
@@ -13,60 +14,43 @@ public sealed class SendMessageCommandHandler
     : IRequestHandler<SendMessageCommand, MessageResponse>
 {
     private readonly IMessageRepository _messageRepository;
-    private readonly ISpaceRepository _spaceRepository;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _context;
     private readonly MessageNotificationFactory _notificationFactory;
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public SendMessageCommandHandler(
         IMessageRepository messageRepository,
-        ISpaceRepository spaceRepository,
+        SpaceAccessGuard spaceAccessGuard,
         ICurrentUserService currentUserService,
         IApplicationDbContext context,
         MessageNotificationFactory notificationFactory,
         INotificationRepository notificationRepository,
-        IUserNotificationPublisher notificationPublisher)
+        IUserNotificationPublisher notificationPublisher,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _messageRepository = messageRepository;
-        _spaceRepository = spaceRepository;
+        _spaceAccessGuard = spaceAccessGuard;
         _currentUserService = currentUserService;
         _context = context;
         _notificationFactory = notificationFactory;
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<MessageResponse> Handle(
         SendMessageCommand request,
         CancellationToken cancellationToken)
     {
-        var channel = await _spaceRepository.GetChannelByIdAsync(
+        var channel = await _spaceAccessGuard.GetChannelAsync(
             request.ChannelId,
+            ChannelType.Text,
+            "Messages can only be sent to text channels.",
             cancellationToken);
-
-        if (channel is null)
-        {
-            throw new KeyNotFoundException("Channel was not found.");
-        }
-
-        if (channel.Type != ChannelType.Text)
-        {
-            throw new ConflictException(
-                "Messages can only be sent to text channels.");
-        }
-
-        var member = await _spaceRepository.GetMemberAsync(
-            channel.SpaceId,
-            _currentUserService.UserId,
-            cancellationToken);
-
-        if (member is null)
-        {
-            throw new ForbiddenAccessException(
-                "You are not a member of this space.");
-        }
 
         Guid? replyToSenderId = null;
 
@@ -111,9 +95,13 @@ public sealed class SendMessageCommandHandler
             notifications.Select(notification => notification.UserId),
             cancellationToken);
 
-        return await MessageResponseMapper.LoadNewMessageAsync(
+        var response = await MessageResponseMapper.LoadNewMessageAsync(
             _messageRepository,
             message.Id,
             cancellationToken);
+
+        await _realtimePublisher.MessageCreatedAsync(MessageLocation.Channel(channel.Id), response, cancellationToken);
+
+        return response;
     }
 }

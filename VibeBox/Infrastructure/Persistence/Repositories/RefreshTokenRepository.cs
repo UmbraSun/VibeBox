@@ -45,10 +45,4 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
                 x.ExpiresAtUtc > utcNow)
             .ToListAsync(cancellationToken);
     }
-
-    public Task SaveChangesAsync(
-        CancellationToken cancellationToken)
-    {
-        return _context.SaveChangesAsync(cancellationToken);
-    }
 }

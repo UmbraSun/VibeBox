@@ -1,5 +1,6 @@
 ﻿using Application.Common.Exceptions;
 using Application.Common.Interfaces;
+using Application.Features.Spaces.Common;
 using MediatR;
 
 namespace Application.Features.Messages.Queries.GetMessageAttachment;
@@ -8,20 +9,20 @@ public sealed class GetMessageAttachmentQueryHandler
     : IRequestHandler<GetMessageAttachmentQuery, MessageAttachmentDownload>
 {
     private readonly IMessageRepository _messageRepository;
-    private readonly ISpaceRepository _spaceRepository;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
     private readonly IConversationRepository _conversationRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IObjectStorageService _objectStorage;
 
     public GetMessageAttachmentQueryHandler(
         IMessageRepository messageRepository,
-        ISpaceRepository spaceRepository,
+        SpaceAccessGuard spaceAccessGuard,
         IConversationRepository conversationRepository,
         ICurrentUserService currentUserService,
         IObjectStorageService objectStorage)
     {
         _messageRepository = messageRepository;
-        _spaceRepository = spaceRepository;
+        _spaceAccessGuard = spaceAccessGuard;
         _conversationRepository = conversationRepository;
         _currentUserService = currentUserService;
         _objectStorage = objectStorage;
@@ -48,14 +49,7 @@ public sealed class GetMessageAttachmentQueryHandler
             if (channel is null || channel.Id != message.ChannelId.Value)
                 throw new KeyNotFoundException("Attachment was not found.");
 
-            var member = await _spaceRepository.GetMemberAsync(
-                channel.SpaceId,
-                userId,
-                cancellationToken);
-
-            if (member is null)
-                throw new ForbiddenAccessException(
-                    "You are not a member of this space.");
+            await _spaceAccessGuard.EnsureMemberAsync(channel.SpaceId, cancellationToken);
         }
         else if (message.ConversationId.HasValue)
         {

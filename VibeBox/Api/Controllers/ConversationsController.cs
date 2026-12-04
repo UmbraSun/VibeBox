@@ -1,9 +1,5 @@
-﻿using Api.Contracts.Conversations;
+﻿using Api.Contracts;
 using Api.Extensions;
-using Api.Services;
-using Api.Contracts.Messages;
-using Api.Hubs;
-using Application.Common.Interfaces;
 using Application.Common.Models;
 using Application.Features.Conversations.Commands.AddConversationMembers;
 using Application.Features.Conversations.Commands.CreateDirectConversation;
@@ -24,7 +20,6 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.AspNetCore.SignalR;
 
 namespace Api.Controllers;
 
@@ -37,23 +32,10 @@ namespace Api.Controllers;
 public sealed class ConversationsController : ControllerBase
 {
     private readonly ISender _sender;
-    private readonly IHubContext<MessageHub> _messageHub;
-    private readonly IConversationRepository _conversationRepository;
-    private readonly ICurrentUserService _currentUserService;
-    private readonly MessageHubGroupEvictor _groupEvictor;
 
-    public ConversationsController(
-        ISender sender,
-        IHubContext<MessageHub> messageHub,
-        IConversationRepository conversationRepository,
-        ICurrentUserService currentUserService,
-        MessageHubGroupEvictor groupEvictor)
+    public ConversationsController(ISender sender)
     {
-        _groupEvictor = groupEvictor;
         _sender = sender;
-        _messageHub = messageHub;
-        _conversationRepository = conversationRepository;
-        _currentUserService = currentUserService;
     }
 
     /// <summary>
@@ -126,7 +108,7 @@ public sealed class ConversationsController : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> SendMessage(
         Guid conversationId,
-        [FromBody] SendConversationMessageRequest request,
+        [FromBody] SendMessageRequest request,
         CancellationToken cancellationToken)
     {
         var message = await _sender.Send(
@@ -134,17 +116,6 @@ public sealed class ConversationsController : ControllerBase
                 conversationId,
                 request.Content,
                 request.ReplyToMessageId),
-            cancellationToken);
-
-        await _messageHub.Clients
-            .Group(MessageHub.GetConversationGroupName(conversationId))
-            .SendAsync(
-                "MessageCreated",
-                new { message.Id, ConversationId = conversationId, Message = message },
-                cancellationToken);
-
-        await NotifyConversationUpdatedAsync(
-            conversationId,
             cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new { message.Id });
@@ -200,17 +171,6 @@ public sealed class ConversationsController : ControllerBase
                     uploads),
                 cancellationToken);
 
-            await _messageHub.Clients
-                .Group(MessageHub.GetConversationGroupName(conversationId))
-                .SendAsync(
-                    "MessageCreated",
-                    new { message.Id, ConversationId = conversationId, Message = message },
-                    cancellationToken);
-
-            await NotifyConversationUpdatedAsync(
-                conversationId,
-                cancellationToken);
-
             return StatusCode(StatusCodes.Status201Created, new { message.Id });
         }
         finally
@@ -235,21 +195,6 @@ public sealed class ConversationsController : ControllerBase
     {
         await _sender.Send(
             new DeleteMessageCommand(null, conversationId, messageId),
-            cancellationToken);
-
-        await _messageHub.Clients
-            .Group(MessageHub.GetConversationGroupName(conversationId))
-            .SendAsync(
-                "MessageDeleted",
-                new
-                {
-                    Id = messageId,
-                    ConversationId = conversationId
-                },
-                cancellationToken);
-
-        await NotifyConversationUpdatedAsync(
-            conversationId,
             cancellationToken);
 
         return NoContent();
@@ -278,24 +223,6 @@ public sealed class ConversationsController : ControllerBase
             new EditMessageCommand(null, conversationId, messageId, request.Content),
             cancellationToken);
 
-        await _messageHub.Clients
-            .Group(MessageHub.GetConversationGroupName(conversationId))
-            .SendAsync(
-                "MessageUpdated",
-                new
-                {
-                    result.Id,
-                    ConversationId = conversationId,
-                    result.Content,
-                    result.UpdatedAtUtc
-                },
-                cancellationToken);
-
-        // The conversation list shows the last message preview, which may be the edited one.
-        await NotifyConversationUpdatedAsync(
-            conversationId,
-            cancellationToken);
-
         return Ok(result);
     }
 
@@ -313,8 +240,6 @@ public sealed class ConversationsController : ControllerBase
         var conversationId = await _sender.Send(
             new CreateGroupConversationCommand(request.Name, request.UserIds),
             cancellationToken);
-
-        await NotifyConversationUpdatedAsync(conversationId, cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new { id = conversationId });
     }
@@ -359,8 +284,6 @@ public sealed class ConversationsController : ControllerBase
             new AddConversationMembersCommand(conversationId, request.UserIds),
             cancellationToken);
 
-        await NotifyConversationUpdatedAsync(conversationId, cancellationToken);
-
         return NoContent();
     }
 
@@ -381,23 +304,9 @@ public sealed class ConversationsController : ControllerBase
         Guid userId,
         CancellationToken cancellationToken)
     {
-        var removedUserId = await _sender.Send(
+        await _sender.Send(
             new RemoveConversationMemberCommand(conversationId, userId),
             cancellationToken);
-
-        await _groupEvictor.EvictFromConversationAsync(
-            removedUserId,
-            conversationId,
-            cancellationToken);
-
-        await NotifyConversationUpdatedAsync(conversationId, cancellationToken);
-
-        await _messageHub.Clients
-            .Group(MessageHub.GetUserGroupName(removedUserId))
-            .SendAsync(
-                "ConversationUpdated",
-                new { ConversationId = conversationId },
-                cancellationToken);
 
         return NoContent();
     }
@@ -417,23 +326,9 @@ public sealed class ConversationsController : ControllerBase
         Guid conversationId,
         CancellationToken cancellationToken)
     {
-        var userId = await _sender.Send(
+        await _sender.Send(
             new LeaveConversationCommand(conversationId),
             cancellationToken);
-
-        await _groupEvictor.EvictFromConversationAsync(
-            userId,
-            conversationId,
-            cancellationToken);
-
-        await NotifyConversationUpdatedAsync(conversationId, cancellationToken);
-
-        await _messageHub.Clients
-            .Group(MessageHub.GetUserGroupName(userId))
-            .SendAsync(
-                "ConversationUpdated",
-                new { ConversationId = conversationId },
-                cancellationToken);
 
         return NoContent();
     }
@@ -459,8 +354,6 @@ public sealed class ConversationsController : ControllerBase
         await _sender.Send(
             new RenameConversationCommand(conversationId, request.Name),
             cancellationToken);
-
-        await NotifyConversationUpdatedAsync(conversationId, cancellationToken);
 
         return NoContent();
     }
@@ -513,43 +406,7 @@ public sealed class ConversationsController : ControllerBase
                 request.Emoji),
             cancellationToken);
 
-        await _messageHub.Clients
-            .Group(MessageHub.GetConversationGroupName(conversationId))
-            .SendAsync(
-                "MessageReactionChanged",
-                new
-                {
-                    MessageId = messageId,
-                    ConversationId = conversationId,
-                    Emoji = request.Emoji,
-                    UserId = _currentUserService.UserId,
-                    Added = added
-                },
-                cancellationToken);
-
         return Ok(new { added });
     }
 
-    private async Task NotifyConversationUpdatedAsync(
-        Guid conversationId,
-        CancellationToken cancellationToken)
-    {
-        var memberIds = await _conversationRepository.GetMemberIdsAsync(
-            conversationId,
-            cancellationToken);
-
-        var groups = memberIds
-            .Select(MessageHub.GetUserGroupName)
-            .ToList();
-
-        if (groups.Count == 0)
-            return;
-
-        await _messageHub.Clients
-            .Groups(groups)
-            .SendAsync(
-                "ConversationUpdated",
-                new { ConversationId = conversationId },
-                cancellationToken);
-    }
 }

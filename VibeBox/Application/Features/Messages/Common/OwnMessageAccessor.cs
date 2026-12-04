@@ -1,6 +1,7 @@
 using Application.Common.Exceptions;
 using Application.Common.Interfaces;
 using Domain.Entities;
+using Application.Features.Spaces.Common;
 using FluentValidation;
 
 namespace Application.Features.Messages.Common;
@@ -12,18 +13,18 @@ namespace Application.Features.Messages.Common;
 public sealed class OwnMessageAccessor
 {
     private readonly IMessageRepository _messageRepository;
-    private readonly ISpaceRepository _spaceRepository;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
     private readonly IConversationRepository _conversationRepository;
     private readonly ICurrentUserService _currentUserService;
 
     public OwnMessageAccessor(
         IMessageRepository messageRepository,
-        ISpaceRepository spaceRepository,
+        SpaceAccessGuard spaceAccessGuard,
         IConversationRepository conversationRepository,
         ICurrentUserService currentUserService)
     {
         _messageRepository = messageRepository;
-        _spaceRepository = spaceRepository;
+        _spaceAccessGuard = spaceAccessGuard;
         _conversationRepository = conversationRepository;
         _currentUserService = currentUserService;
     }
@@ -61,23 +62,7 @@ public sealed class OwnMessageAccessor
 
         if (channelId.HasValue)
         {
-            var channel = await _spaceRepository.GetChannelByIdAsync(
-                channelId.Value,
-                cancellationToken);
-
-            if (channel is null)
-                throw new KeyNotFoundException("Channel was not found.");
-
-            var member = await _spaceRepository.GetMemberAsync(
-                channel.SpaceId,
-                currentUserId,
-                cancellationToken);
-
-            if (member is null)
-            {
-                throw new ForbiddenAccessException(
-                    "You are not a member of this space.");
-            }
+            await _spaceAccessGuard.GetChannelAsync(channelId.Value, cancellationToken);
         }
         else
         {

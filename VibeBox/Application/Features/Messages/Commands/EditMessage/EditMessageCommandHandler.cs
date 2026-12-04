@@ -11,13 +11,16 @@ public sealed class EditMessageCommandHandler
 {
     private readonly OwnMessageAccessor _ownMessageAccessor;
     private readonly IApplicationDbContext _context;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public EditMessageCommandHandler(
         OwnMessageAccessor ownMessageAccessor,
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _ownMessageAccessor = ownMessageAccessor;
         _context = context;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<EditedMessageResponse> Handle(
@@ -48,9 +51,16 @@ public sealed class EditMessageCommandHandler
             await _context.SaveChangesAsync(cancellationToken);
         }
 
-        return new EditedMessageResponse(
+        var response = new EditedMessageResponse(
             message.Id,
             message.Content,
             message.UpdatedAtUtc);
+
+        await _realtimePublisher.MessageUpdatedAsync(
+            new MessageLocation(request.ChannelId, request.ConversationId),
+            response,
+            cancellationToken);
+
+        return response;
     }
 }

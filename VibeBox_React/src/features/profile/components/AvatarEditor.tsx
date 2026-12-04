@@ -1,6 +1,6 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import type { CurrentUserResponse } from "@/api/usersApi";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 import { UserAvatar } from "@/features/profile/components/UserAvatar";
 
 const MAX_AVATAR_BYTES = 2 * 1024 * 1024;

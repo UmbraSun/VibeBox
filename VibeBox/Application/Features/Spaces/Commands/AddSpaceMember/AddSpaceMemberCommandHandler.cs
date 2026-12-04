@@ -9,6 +9,7 @@ namespace Application.Features.Spaces.Commands.AddSpaceMember;
 public sealed class AddSpaceMemberCommandHandler
     : IRequestHandler<AddSpaceMemberCommand>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly ISpaceRepository _spaceRepository;
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
@@ -16,12 +17,14 @@ public sealed class AddSpaceMemberCommandHandler
     private readonly IUserNotificationPublisher _notificationPublisher;
 
     public AddSpaceMemberCommandHandler(
+        IApplicationDbContext dbContext,
         ISpaceRepository spaceRepository,
         IUserRepository userRepository,
         ICurrentUserService currentUserService,
         INotificationRepository notificationRepository,
         IUserNotificationPublisher notificationPublisher)
     {
+        _dbContext = dbContext;
         _spaceRepository = spaceRepository;
         _userRepository = userRepository;
         _currentUserService = currentUserService;
@@ -88,7 +91,7 @@ public sealed class AddSpaceMemberCommandHandler
                 member.JoinedAtUtc)
         ]);
 
-        await _spaceRepository.SaveChangesAsync(cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         await _notificationPublisher.PublishChangedAsync(
             [user.Id],

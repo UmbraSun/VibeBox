@@ -37,7 +37,4 @@ public interface IRefreshTokenRepository
         Guid userId,
         DateTime utcNow,
         CancellationToken cancellationToken);
-
-    Task SaveChangesAsync(
-        CancellationToken cancellationToken);
 }

@@ -9,15 +9,21 @@ namespace Application.Features.Spaces.Commands.RemoveSpaceMember;
 public sealed class RemoveSpaceMemberCommandHandler
     : IRequestHandler<RemoveSpaceMemberCommand>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly ISpaceRepository _spaceRepository;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public RemoveSpaceMemberCommandHandler(
+        IApplicationDbContext dbContext,
         ISpaceRepository spaceRepository,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        IRealtimeEventPublisher realtimePublisher)
     {
+        _dbContext = dbContext;
         _spaceRepository = spaceRepository;
         _currentUserService = currentUserService;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task Handle(
@@ -55,6 +61,11 @@ public sealed class RemoveSpaceMemberCommandHandler
 
         _spaceRepository.RemoveMember(targetMember);
 
-        await _spaceRepository.SaveChangesAsync(cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _realtimePublisher.SpaceMemberRemovedAsync(
+            request.SpaceId,
+            targetMember.UserId,
+            cancellationToken);
     }
 }

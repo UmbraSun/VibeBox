@@ -1,61 +1,47 @@
-﻿using Application.Common.Exceptions;
-using Application.Common.Interfaces;
+﻿using Application.Common.Interfaces;
 using Application.Common.Models;
 using Application.Common.Settings;
 using Domain.Enums;
+using Application.Features.Spaces.Common;
 using MediatR;
 using Microsoft.Extensions.Options;
 
 namespace Application.Features.Channels.Commands.CreateLiveKitToken;
 
 public sealed class CreateLiveKitTokenCommandHandler
-    : IRequestHandler<CreateLiveKitTokenCommand, LiveKitTokenResult>
+    : IRequestHandler<CreateLiveKitTokenCommand, LiveKitTokenResponse>
 {
-    private readonly ISpaceRepository _spaceRepository;
+    private readonly SpaceAccessGuard _spaceAccessGuard;
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly ILiveKitTokenService _liveKitTokenService;
     private readonly LiveKitSettings _liveKitSettings;
 
     public CreateLiveKitTokenCommandHandler(
-        ISpaceRepository spaceRepository,
+        SpaceAccessGuard spaceAccessGuard,
         IUserRepository userRepository,
         ICurrentUserService currentUserService,
         ILiveKitTokenService liveKitTokenService,
         IOptions<LiveKitSettings> liveKitSettings)
     {
-        _spaceRepository = spaceRepository;
+        _spaceAccessGuard = spaceAccessGuard;
         _userRepository = userRepository;
         _currentUserService = currentUserService;
         _liveKitTokenService = liveKitTokenService;
         _liveKitSettings = liveKitSettings.Value;
     }
 
-    public async Task<LiveKitTokenResult> Handle(
+    public async Task<LiveKitTokenResponse> Handle(
         CreateLiveKitTokenCommand request,
         CancellationToken cancellationToken)
     {
-        var channel = await _spaceRepository.GetChannelByIdAsync(
+        var channel = await _spaceAccessGuard.GetChannelAsync(
             request.ChannelId,
+            ChannelType.Voice,
+            "LiveKit tokens can only be issued for voice channels.",
             cancellationToken);
-
-        if (channel is null)
-            throw new KeyNotFoundException("Channel was not found.");
-
-        if (channel.Type != ChannelType.Voice)
-            throw new ConflictException(
-                "LiveKit tokens can only be issued for voice channels.");
 
         var userId = _currentUserService.UserId;
-
-        var member = await _spaceRepository.GetMemberAsync(
-            channel.SpaceId,
-            userId,
-            cancellationToken);
-
-        if (member is null)
-            throw new ForbiddenAccessException(
-                "You are not a member of this space.");
 
         var user = await _userRepository.GetByIdAsync(
             userId,
@@ -71,7 +57,7 @@ public sealed class CreateLiveKitTokenCommandHandler
             userId,
             participantName);
 
-        return new LiveKitTokenResult(
+        return new LiveKitTokenResponse(
             _liveKitSettings.Url,
             token,
             channel.Id.ToString());

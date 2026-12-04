@@ -19,6 +19,7 @@ public sealed class SendConversationMessageCommandHandler
     private readonly MessageNotificationFactory _notificationFactory;
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public SendConversationMessageCommandHandler(
         IMessageRepository messageRepository,
@@ -27,7 +28,8 @@ public sealed class SendConversationMessageCommandHandler
         IApplicationDbContext context,
         MessageNotificationFactory notificationFactory,
         INotificationRepository notificationRepository,
-        IUserNotificationPublisher notificationPublisher)
+        IUserNotificationPublisher notificationPublisher,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _messageRepository = messageRepository;
         _conversationRepository = conversationRepository;
@@ -36,6 +38,7 @@ public sealed class SendConversationMessageCommandHandler
         _notificationFactory = notificationFactory;
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task<MessageResponse> Handle(
@@ -109,9 +112,13 @@ public sealed class SendConversationMessageCommandHandler
             notifications.Select(notification => notification.UserId),
             cancellationToken);
 
-        return await MessageResponseMapper.LoadNewMessageAsync(
+        var response = await MessageResponseMapper.LoadNewMessageAsync(
             _messageRepository,
             message.Id,
             cancellationToken);
+
+        await _realtimePublisher.MessageCreatedAsync(MessageLocation.Conversation(request.ConversationId), response, cancellationToken);
+
+        return response;
     }
 }

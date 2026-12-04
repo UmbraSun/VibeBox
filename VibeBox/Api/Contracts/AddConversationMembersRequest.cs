@@ -1,6 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
-namespace Application.Common.Models;
+namespace Api.Contracts;
 
 public sealed record AddConversationMembersRequest(
     [Required]

@@ -1,6 +1,7 @@
 ﻿using Application.Common.Interfaces;
 using Application.Features.Messages.Common;
 using Domain.Entities;
+using Application.Common.Models;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.DeleteMessage;
@@ -13,19 +14,22 @@ public sealed class DeleteMessageCommandHandler
     private readonly IApplicationDbContext _context;
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
+    private readonly IRealtimeEventPublisher _realtimePublisher;
 
     public DeleteMessageCommandHandler(
         OwnMessageAccessor ownMessageAccessor,
         IMessageRepository messageRepository,
         IApplicationDbContext context,
         INotificationRepository notificationRepository,
-        IUserNotificationPublisher notificationPublisher)
+        IUserNotificationPublisher notificationPublisher,
+        IRealtimeEventPublisher realtimePublisher)
     {
         _ownMessageAccessor = ownMessageAccessor;
         _messageRepository = messageRepository;
         _context = context;
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
+        _realtimePublisher = realtimePublisher;
     }
 
     public async Task Handle(
@@ -61,6 +65,11 @@ public sealed class DeleteMessageCommandHandler
 
         await _notificationPublisher.PublishChangedAsync(
             notificationRecipientIds,
+            cancellationToken);
+
+        await _realtimePublisher.MessageDeletedAsync(
+            new MessageLocation(request.ChannelId, request.ConversationId),
+            request.MessageId,
             cancellationToken);
     }
 }

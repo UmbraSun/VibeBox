@@ -1,7 +1,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { spacesApi, type SpaceSummary } from "@/api/spacesApi";
-import { getErrorMessage } from "@/features/dashboard/utils/getErrorMessage";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 export function useSpaces() {
     const [spaces, setSpaces] = useState<SpaceSummary[]>([]);

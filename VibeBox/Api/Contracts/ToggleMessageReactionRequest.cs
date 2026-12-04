@@ -1,3 +1,3 @@
-﻿namespace Api.Contracts.Messages;
+﻿namespace Api.Contracts;
 
 public sealed record ToggleMessageReactionRequest(string Emoji);

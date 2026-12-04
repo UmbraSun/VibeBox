@@ -9,13 +9,16 @@ namespace Application.Features.Spaces.Commands.CreateChannel;
 public sealed class CreateChannelCommandHandler
     : IRequestHandler<CreateChannelCommand, Guid>
 {
+    private readonly IApplicationDbContext _dbContext;
     private readonly ISpaceRepository _spaceRepository;
     private readonly ICurrentUserService _currentUserService;
 
     public CreateChannelCommandHandler(
+        IApplicationDbContext dbContext,
         ISpaceRepository spaceRepository,
         ICurrentUserService currentUserService)
     {
+        _dbContext = dbContext;
         _spaceRepository = spaceRepository;
         _currentUserService = currentUserService;
     }
@@ -56,7 +59,7 @@ public sealed class CreateChannelCommandHandler
             channel,
             cancellationToken);
 
-        await _spaceRepository.SaveChangesAsync(cancellationToken);
+        await _dbContext.SaveChangesAsync(cancellationToken);
 
         return channel.Id;
     }

@@ -6,7 +6,7 @@ import {
     searchApi,
     type SearchResponse,
 } from "@/api/searchApi";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 const DEBOUNCE_MS = 300;
 

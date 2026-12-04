@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { getErrorMessage } from "@/features/messages/utils/errorUtils";
+import { getErrorMessage } from "@/utils/getErrorMessage";
 
 const MIN_LENGTH = 8;
 
