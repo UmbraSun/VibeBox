@@ -1,4 +1,5 @@
 ﻿using Api.Contracts.Messages;
+using Api.Extensions;
 using Api.Hubs;
 using Application.Common.Interfaces;
 using Application.Common.Models;
@@ -11,6 +12,7 @@ using Application.Features.Messages.Queries.GetChannelMessages;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Api.Controllers;
@@ -104,6 +106,7 @@ public sealed class MessagesController : ControllerBase
     [Consumes("multipart/form-data")]
     [RequestSizeLimit(160 * 1024 * 1024)]
     [RequestFormLimits(MultipartBodyLengthLimit = 160 * 1024 * 1024)]
+    [EnableRateLimiting(RateLimitPolicies.Uploads)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]

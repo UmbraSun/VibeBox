@@ -30,6 +30,7 @@ This project is intended as a pet project for technology demonstration, as well 
 - [Architecture](docs/ARCHITECTURE.md)
 - [Project Status](docs/STATUS.md)
 - [Development Guidelines](docs/DEVELOPMENT.md)
+- [Deployment](docs/DEPLOYMENT.md)
 
 ## Local API Addresses
 

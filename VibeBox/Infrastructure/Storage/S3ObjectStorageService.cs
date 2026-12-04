@@ -17,6 +17,18 @@ public sealed class S3ObjectStorageService : IObjectStorageService
         _bucketName = bucketName;
     }
 
+    public async Task EnsureAvailableAsync(CancellationToken cancellationToken)
+    {
+        // Listing a single key is supported by every S3-compatible provider and needs only read access.
+        await _s3Client.ListObjectsV2Async(
+            new ListObjectsV2Request
+            {
+                BucketName = _bucketName,
+                MaxKeys = 1
+            },
+            cancellationToken);
+    }
+
     public async Task UploadAsync(
         string key,
         Stream content,

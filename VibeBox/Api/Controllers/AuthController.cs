@@ -1,8 +1,10 @@
 ﻿using Application.Features.Users.Commands.Login;
+using Api.Extensions;
 using Application.Features.Users.Commands.Refresh;
 using Application.Features.Users.Commands.Register;
 using MediatR;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Api.Controllers;
 
@@ -11,6 +13,7 @@ namespace Api.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/auth")]
+[EnableRateLimiting(RateLimitPolicies.Auth)]
 public sealed class AuthController : ControllerBase
 {
     private readonly ISender _sender;

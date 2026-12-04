@@ -39,4 +39,9 @@ public interface IObjectStorageService
     Task DeleteAsync(
         string key,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Verifies that the configured bucket is reachable with the configured credentials; throws otherwise.
+    /// </summary>
+    Task EnsureAvailableAsync(CancellationToken cancellationToken);
 }

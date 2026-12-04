@@ -1,4 +1,5 @@
 ﻿using Api.Services;
+using Api.HealthChecks;
 using Api.Hubs;
 using Application.Common.Interfaces;
 using Application.Common.Settings;
@@ -12,12 +13,24 @@ namespace Api.Extensions;
 
 public static class DependencyInjectionExtensions
 {
+    public const string CorsPolicyName = "ReactClient";
+
+    /// <summary>Health checks with this tag gate readiness; liveness runs no checks.</summary>
+    public const string ReadinessTag = "ready";
+
+    private const string DevelopmentClientOrigin = "http://localhost:5173";
+
     public static IServiceCollection AddApiServices(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
         services.AddControllers();
-        services.AddCorsConfig();
+        services.AddCorsConfig(configuration, environment);
+        services.AddRateLimiting();
+        services.AddHealthChecks()
+            .AddCheck<PostgreSqlHealthCheck>("postgresql", tags: [ReadinessTag])
+            .AddCheck<ObjectStorageHealthCheck>("object-storage", tags: [ReadinessTag]);
         services.AddSwagger();
         services.AddAuthorization(configuration);
         services.AddHttpContextAccessor();
@@ -27,14 +40,30 @@ public static class DependencyInjectionExtensions
         return services;
     }
 
-    private static void AddCorsConfig(this IServiceCollection services)
+    /// <summary>
+    /// In production the client is served from the API's own origin through the reverse proxy,
+    /// so cross-origin access is needed only for origins listed in <c>Cors:AllowedOrigins</c>.
+    /// </summary>
+    private static void AddCorsConfig(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        IHostEnvironment environment)
     {
+        var origins = configuration
+            .GetSection("Cors:AllowedOrigins")
+            .Get<string[]>() ?? [];
+
+        if (origins.Length == 0 && environment.IsDevelopment())
+        {
+            origins = [DevelopmentClientOrigin];
+        }
+
         services.AddCors(options =>
         {
-            options.AddPolicy("ReactClient", policy =>
+            options.AddPolicy(CorsPolicyName, policy =>
             {
                 policy
-                    .WithOrigins("http://localhost:5173")
+                    .WithOrigins(origins)
                     .AllowAnyHeader()
                     .AllowAnyMethod()
                     .AllowCredentials();
@@ -79,6 +108,13 @@ public static class DependencyInjectionExtensions
             .GetSection(JwtSettings.SectionName)
             .Get<JwtSettings>()
             ?? throw new InvalidOperationException("JWT settings were not configured.");
+
+        // HMAC-SHA256 needs a key of at least 256 bits; fail at startup rather than on the first login.
+        if (Encoding.UTF8.GetByteCount(jwtSettings.SecretKey) < 32)
+        {
+            throw new InvalidOperationException(
+                "Jwt:SecretKey must be at least 32 bytes long.");
+        }
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
