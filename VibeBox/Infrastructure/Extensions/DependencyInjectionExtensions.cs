@@ -72,6 +72,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IStorageDeletionOutboxRepository, StorageDeletionOutboxRepository>();
         services.AddScoped<IConversationRepository, ConversationRepository>();
         services.AddScoped<IMessageReactionRepository, MessageReactionRepository>();
+        services.AddScoped<INotificationRepository, NotificationRepository>();
 
         services.AddHostedService<StorageDeletionOutboxWorker>();
 

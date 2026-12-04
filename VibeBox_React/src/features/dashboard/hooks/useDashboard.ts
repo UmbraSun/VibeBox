@@ -30,6 +30,20 @@ export function useDashboard() {
         navigate("/login", { replace: true });
     }
 
+    function openSpace(spaceId: string) {
+        if (spaces.spaces.some((space) => space.id === spaceId)) {
+            spaces.setSelectedSpaceId(spaceId);
+        } else {
+            // The user may have just been added to this space, so the list is reloaded.
+            void spaces.loadSpaces(spaceId);
+        }
+    }
+
+    function openChannel(spaceId: string, channelId: string) {
+        channels.openChannel(channelId);
+        openSpace(spaceId);
+    }
+
     const selectedSpace = spaces.spaces.find(
         (space) => space.id === spaces.selectedSpaceId,
     );
@@ -39,6 +53,8 @@ export function useDashboard() {
         ...channels,
         ...members,
         selectedSpace,
+        openSpace,
+        openChannel,
         handleLogout,
     };
 }

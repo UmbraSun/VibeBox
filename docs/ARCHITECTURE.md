@@ -1,0 +1,48 @@
+# Architecture VibeBox
+
+## General scheme
+
+The project is divided into backend and frontend.
+
+### Backend
+
+Main projects of the solution:
+
+- `Domain` — entities and business rules.
+- `Application` — application scenarios, CQRS/MediatR and interfaces.
+- `Infrastructure` — EF Core, PostgreSQL, repositories and external integrations.
+- `Api` — HTTP API, authentication, SignalR and application configuration.
+
+Dependency direction: `Api` and `Infrastructure` use `Application`; `Application` uses `Domain`. `Domain` does not depend on external layers.
+
+### Frontend
+
+React + TypeScript + Vite. The source code is located in `VibeBox_React/src`, an alias is used `@` for import from `src`.
+
+Key interface areas: authorization, workspaces/channels, messages, and individual or group conversations.
+
+## Key technical solutions
+
+- PostgreSQL — primary persistent data storage.
+- EF Core — access to data and schema migrations.
+- CQRS/MediatR — organization of application scenarios.
+- JWT access/refresh — authorization.
+- SignalR — delivery of message events and updates in real-time.
+- LiveKit — video call infrastructure.
+- S3-compatible storage — storage of attachment content; metadata and object keys are stored in PostgreSQL.
+
+## Messages and Attachments
+
+A message belongs to exactly one context: a channel or a conversation. Replies and reactions are supported.
+
+Attachments are stored separately from PostgreSQL. Access to downloads is checked on the backend considering the user's membership in the corresponding workspace or conversation. Files are served as streams, without preloading the entire content into memory.
+
+Deletion of objects from the storage is performed through the Outbox. Worker picks up available tasks with a time-limited lock. `LockId` protects the record from being changed by an outdated handler after a subsequent task capture.
+
+## Realtime
+
+SignalR is used for notifications about new/edited/deleted messages, reactions, and conversation updates. The persistent state of messages is stored in PostgreSQL; SignalR is not a history storage.
+
+## Notifications
+
+User notifications (mentions, replies, membership additions) are created by the Application command handlers in the same transaction as the action that triggers them. After saving, `IUserNotificationPublisher` (implemented in `Api` with SignalR) sends `NotificationsChanged` to the recipients' user groups; clients then refetch the list and unread count over HTTP. Notifications are only returned while the user still has access to their space or conversation.

@@ -73,6 +73,7 @@ export function ConversationChat({
         sendMessage,
         sendAttachments,
         deleteMessage,
+        editMessage,
         toggleReaction,
         loadOlderMessages,
     } = useConversationMessages(conversationId);
@@ -122,6 +123,11 @@ export function ConversationChat({
 
     const [replyToMessage, setReplyToMessage] =
         useState<MessageResponse | null>(null);
+
+    // Resolved against live messages: a deleted target drops out instead of failing the next send.
+    const activeReplyToMessage = replyToMessage
+        ? messages.find((message) => message.id === replyToMessage.id) ?? null
+        : null;
 
     async function handleSend(
         content: string,
@@ -402,6 +408,7 @@ export function ConversationChat({
                     currentUserId={currentUserId}
                     deletingMessageId={deletingMessageId}
                     onDelete={handleDeleteMessage}
+                    onEdit={editMessage}
                     onImageClick={(url, fileName) =>
                         setLightbox({ url, fileName })
                     }
@@ -415,7 +422,7 @@ export function ConversationChat({
 
             <MessageComposer
                 isSending={isSending}
-                replyToMessage={replyToMessage}
+                replyToMessage={activeReplyToMessage}
                 onCancelReply={() => setReplyToMessage(null)}
                 onSend={handleSend}
             />

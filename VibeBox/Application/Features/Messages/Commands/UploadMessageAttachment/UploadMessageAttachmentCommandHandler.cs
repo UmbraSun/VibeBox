@@ -1,6 +1,7 @@
 ﻿
 using Application.Common.Exceptions;
 using Application.Common.Interfaces;
+using Application.Features.Notifications.Common;
 using Domain.Entities;
 using Domain.Enums;
 using FluentValidation;
@@ -34,6 +35,9 @@ public sealed class UploadMessageAttachmentCommandHandler
     private readonly IApplicationDbContext _context;
     private readonly IObjectStorageService _objectStorage;
     private readonly IConversationRepository _conversationRepository;
+    private readonly MessageNotificationFactory _notificationFactory;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly IUserNotificationPublisher _notificationPublisher;
 
     public UploadMessageAttachmentCommandHandler(
         IMessageRepository messageRepository,
@@ -41,7 +45,10 @@ public sealed class UploadMessageAttachmentCommandHandler
         ICurrentUserService currentUserService,
         IApplicationDbContext context,
         IObjectStorageService objectStorage,
-        IConversationRepository conversationRepository)
+        IConversationRepository conversationRepository,
+        MessageNotificationFactory notificationFactory,
+        INotificationRepository notificationRepository,
+        IUserNotificationPublisher notificationPublisher)
     {
         _messageRepository = messageRepository;
         _spaceRepository = spaceRepository;
@@ -49,6 +56,9 @@ public sealed class UploadMessageAttachmentCommandHandler
         _context = context;
         _objectStorage = objectStorage;
         _conversationRepository = conversationRepository;
+        _notificationFactory = notificationFactory;
+        _notificationRepository = notificationRepository;
+        _notificationPublisher = notificationPublisher;
     }
 
     public async Task<Guid> Handle(
@@ -253,6 +263,14 @@ public sealed class UploadMessageAttachmentCommandHandler
             storageKeys.Add(storageKey);
         }
 
+        var notifications = await _notificationFactory.CreateAsync(
+            message,
+            channel?.SpaceId,
+            replyToMessage?.SenderId,
+            cancellationToken);
+
+        _notificationRepository.AddRange(notifications);
+
         try
         {
             for (var index = 0; index < request.Files.Count; index++)
@@ -271,8 +289,6 @@ public sealed class UploadMessageAttachmentCommandHandler
                 cancellationToken);
 
             await _context.SaveChangesAsync(cancellationToken);
-
-            return messageId;
         }
         catch
         {
@@ -292,6 +308,13 @@ public sealed class UploadMessageAttachmentCommandHandler
 
             throw;
         }
+
+        // Outside the try block: once saved, the uploaded objects must not be cleaned up.
+        await _notificationPublisher.PublishChangedAsync(
+            notifications.Select(notification => notification.UserId),
+            cancellationToken);
+
+        return messageId;
     }
 
     private static async Task<bool> HasValidFileSignatureAsync(

@@ -10,6 +10,7 @@ interface MessageListProps {
     currentUserId: string | null;
     deletingMessageId: string | null;
     onDelete: (messageId: string) => void;
+    onEdit: (messageId: string, content: string) => Promise<void>;
     onReply: (message: MessageResponse) => void;
     onJumpToMessage: (messageId: string) => void;
     onImageClick: (url: string, fileName: string) => void;
@@ -24,6 +25,7 @@ export function MessageList({
     currentUserId,
     deletingMessageId,
     onDelete,
+    onEdit,
     onReply,
     onJumpToMessage,
     onImageClick,
@@ -58,6 +60,7 @@ export function MessageList({
                         currentUserId={currentUserId}
                         deletingMessageId={deletingMessageId}
                         onDelete={onDelete}
+                        onEdit={onEdit}
                         onReply={onReply}
                         onJumpToMessage={onJumpToMessage}
                         onImageClick={onImageClick}

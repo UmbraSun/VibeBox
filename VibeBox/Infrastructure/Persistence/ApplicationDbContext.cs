@@ -33,6 +33,8 @@ public sealed class ApplicationDbContext : DbContext, IApplicationDbContext
 
     public DbSet<MessageReaction> MessageReactions => Set<MessageReaction>();
 
+    public DbSet<Notification> Notifications => Set<Notification>();
+
     IQueryable<User> IApplicationDbContext.Users => Users;
 
     public void AddStorageDeletionOutboxMessage(

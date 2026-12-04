@@ -11,15 +11,21 @@ public sealed class CreateGroupConversationCommandHandler
     private readonly IConversationRepository _conversationRepository;
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly IUserNotificationPublisher _notificationPublisher;
 
     public CreateGroupConversationCommandHandler(
         IConversationRepository conversationRepository,
         IUserRepository userRepository,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        INotificationRepository notificationRepository,
+        IUserNotificationPublisher notificationPublisher)
     {
         _conversationRepository = conversationRepository;
         _userRepository = userRepository;
         _currentUserService = currentUserService;
+        _notificationRepository = notificationRepository;
+        _notificationPublisher = notificationPublisher;
     }
 
     public async Task<Guid> Handle(
@@ -78,8 +84,22 @@ public sealed class CreateGroupConversationCommandHandler
                 now));
         }
 
-        return await _conversationRepository.CreateGroupAsync(
+        _notificationRepository.AddRange(request.UserIds.Select(userId =>
+            Notification.AddedToConversation(
+                userId,
+                currentUserId,
+                conversation.Id,
+                now)));
+
+        // Saves the conversation together with the notifications added above.
+        var conversationId = await _conversationRepository.CreateGroupAsync(
             conversation,
             cancellationToken);
+
+        await _notificationPublisher.PublishChangedAsync(
+            request.UserIds,
+            cancellationToken);
+
+        return conversationId;
     }
 }

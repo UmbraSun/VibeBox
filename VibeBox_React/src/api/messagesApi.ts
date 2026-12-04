@@ -22,6 +22,12 @@ export interface MessageResponse {
     reactions: MessageReactionResponse[];
 }
 
+export interface EditedMessageResponse {
+    id: string;
+    content: string | null;
+    updatedAtUtc: string | null;
+}
+
 export interface MessageReplyResponse {
     id: string;
     senderId: string;
@@ -64,6 +70,19 @@ export const messagesApi = {
         const response = await apiClient.post<SendMessageResponse>(
             `/channels/${channelId}/messages`,
             request,
+        );
+
+        return response.data;
+    },
+
+    async editMessage(
+        channelId: string,
+        messageId: string,
+        content: string,
+    ): Promise<EditedMessageResponse> {
+        const response = await apiClient.patch<EditedMessageResponse>(
+            `/channels/${channelId}/messages/${messageId}`,
+            { content },
         );
 
         return response.data;

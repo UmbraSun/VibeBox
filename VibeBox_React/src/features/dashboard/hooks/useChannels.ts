@@ -1,5 +1,5 @@
 
-import { useEffect, useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import {
     spacesApi,
     type ChannelSummary,
@@ -16,6 +16,9 @@ export function useChannels(selectedSpaceId: string) {
     const [isCreatingChannel, setIsCreatingChannel] = useState(false);
     const [channelsError, setChannelsError] = useState<string | null>(null);
     const [createChannelError, setCreateChannelError] = useState<string | null>(null);
+
+    // A channel requested before its space's channels are loaded (e.g. from a notification).
+    const pendingChannelIdRef = useRef<string | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -39,12 +42,18 @@ export function useChannels(selectedSpaceId: string) {
 
                 setChannels(result);
 
+                const pendingChannel = result.find(
+                    (channel) => channel.id === pendingChannelIdRef.current,
+                );
+
+                pendingChannelIdRef.current = null;
+
                 const firstTextChannel = result.find(
                     (channel) => channel.type === 0,
                 );
 
                 setSelectedChannelId(
-                    firstTextChannel?.id ?? result[0]?.id ?? "",
+                    pendingChannel?.id ?? firstTextChannel?.id ?? result[0]?.id ?? "",
                 );
             } catch (error: unknown) {
                 if (active) {
@@ -110,6 +119,14 @@ export function useChannels(selectedSpaceId: string) {
         (channel) => channel.id === selectedChannelId,
     );
 
+    function openChannel(channelId: string) {
+        if (channels.some((channel) => channel.id === channelId)) {
+            setSelectedChannelId(channelId);
+        } else {
+            pendingChannelIdRef.current = channelId;
+        }
+    }
+
     return {
         channels,
         channelName,
@@ -124,5 +141,6 @@ export function useChannels(selectedSpaceId: string) {
         channelsError,
         createChannelError,
         handleCreateChannel,
+        openChannel,
     };
 }

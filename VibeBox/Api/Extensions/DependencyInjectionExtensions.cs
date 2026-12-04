@@ -105,6 +105,7 @@ public static class DependencyInjectionExtensions
     private static void AddServices(this IServiceCollection services)
     {
         services.AddScoped<ICurrentUserService, CurrentUserService>();
+        services.AddScoped<IUserNotificationPublisher, SignalRNotificationPublisher>();
     }
 
     private static void AddSignalRConf(this IServiceCollection services)

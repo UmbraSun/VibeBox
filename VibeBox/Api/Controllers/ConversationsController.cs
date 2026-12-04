@@ -15,6 +15,7 @@ using Application.Features.Conversations.Queries.GetConversationDetails;
 using Application.Features.Conversations.Queries.GetConversationMessages;
 using Application.Features.Conversations.Queries.GetMyConversations;
 using Application.Features.Messages.Commands.DeleteMessage;
+using Application.Features.Messages.Commands.EditMessage;
 using Application.Features.Messages.Commands.ToggleMessageReaction;
 using Application.Features.Messages.Commands.UploadMessageAttachment;
 using MediatR;
@@ -245,6 +246,50 @@ public sealed class ConversationsController : ControllerBase
             cancellationToken);
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Edits the text of the current user's message in a conversation and broadcasts the change to its members.
+    /// </summary>
+    /// <param name="conversationId">The ID of the conversation containing the message.</param>
+    /// <param name="messageId">The ID of the message to edit.</param>
+    /// <param name="request">The request containing the new message content.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The updated message content and edit timestamp.</returns>
+    [HttpPatch("{conversationId:guid}/messages/{messageId:guid}")]
+    [ProducesResponseType(typeof(EditedMessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EditedMessageResponse>> EditMessage(
+        Guid conversationId,
+        Guid messageId,
+        [FromBody] EditMessageRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new EditMessageCommand(null, conversationId, messageId, request.Content),
+            cancellationToken);
+
+        await _messageHub.Clients
+            .Group(MessageHub.GetConversationGroupName(conversationId))
+            .SendAsync(
+                "MessageUpdated",
+                new
+                {
+                    result.Id,
+                    ConversationId = conversationId,
+                    result.Content,
+                    result.UpdatedAtUtc
+                },
+                cancellationToken);
+
+        // The conversation list shows the last message preview, which may be the edited one.
+        await NotifyConversationUpdatedAsync(
+            conversationId,
+            cancellationToken);
+
+        return Ok(result);
     }
 
     /// <summary>

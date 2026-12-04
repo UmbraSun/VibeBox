@@ -3,6 +3,7 @@ using Api.Hubs;
 using Application.Common.Interfaces;
 using Application.Common.Models;
 using Application.Features.Messages.Commands.DeleteMessage;
+using Application.Features.Messages.Commands.EditMessage;
 using Application.Features.Messages.Commands.SendMessage;
 using Application.Features.Messages.Commands.ToggleMessageReaction;
 using Application.Features.Messages.Commands.UploadMessageAttachment;
@@ -187,6 +188,46 @@ public sealed class MessagesController : ControllerBase
                 cancellationToken);
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Edits the text of the current user's message in the specified channel and broadcasts the change.
+    /// </summary>
+    /// <param name="channelId">The ID of the channel containing the message.</param>
+    /// <param name="messageId">The ID of the message to edit.</param>
+    /// <param name="request">The request containing the new message content.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The updated message content and edit timestamp.</returns>
+    [HttpPatch("{messageId:guid}")]
+    [ProducesResponseType(typeof(EditedMessageResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<EditedMessageResponse>> Edit(
+        Guid channelId,
+        Guid messageId,
+        [FromBody] EditMessageRequest request,
+        CancellationToken cancellationToken)
+    {
+        var result = await _sender.Send(
+            new EditMessageCommand(channelId, null, messageId, request.Content),
+            cancellationToken);
+
+        await _messageHub.Clients
+            .Group(MessageHub.GetChannelGroupName(channelId))
+            .SendAsync(
+                "MessageUpdated",
+                new
+                {
+                    result.Id,
+                    ChannelId = channelId,
+                    result.Content,
+                    result.UpdatedAtUtc
+                },
+                cancellationToken);
+
+        return Ok(result);
     }
 
     /// <summary>

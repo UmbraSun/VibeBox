@@ -13,17 +13,23 @@ public sealed class AddConversationMembersCommandHandler
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _dbContext;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly IUserNotificationPublisher _notificationPublisher;
 
     public AddConversationMembersCommandHandler(
         IConversationRepository conversationRepository,
         IUserRepository userRepository,
         ICurrentUserService currentUserService,
-        IApplicationDbContext dbContext)
+        IApplicationDbContext dbContext,
+        INotificationRepository notificationRepository,
+        IUserNotificationPublisher notificationPublisher)
     {
         _conversationRepository = conversationRepository;
         _userRepository = userRepository;
         _currentUserService = currentUserService;
         _dbContext = dbContext;
+        _notificationRepository = notificationRepository;
+        _notificationPublisher = notificationPublisher;
     }
 
     public async Task Handle(
@@ -49,6 +55,8 @@ public sealed class AddConversationMembersCommandHandler
         if (request.UserIds.Distinct().Count() != request.UserIds.Count)
             throw new ConflictException("The participant list contains duplicate users.");
 
+        var now = DateTime.UtcNow;
+
         foreach (var userId in request.UserIds)
         {
             if (conversation.Members.Any(member => member.UserId == userId))
@@ -62,9 +70,20 @@ public sealed class AddConversationMembersCommandHandler
             conversation.AddMember(new ConversationMember(
                 conversation.Id,
                 userId,
-                DateTime.UtcNow));
+                now));
         }
 
+        _notificationRepository.AddRange(request.UserIds.Select(userId =>
+            Notification.AddedToConversation(
+                userId,
+                currentUserId,
+                conversation.Id,
+                now)));
+
         await _dbContext.SaveChangesAsync(cancellationToken);
+
+        await _notificationPublisher.PublishChangedAsync(
+            request.UserIds,
+            cancellationToken);
     }
 }

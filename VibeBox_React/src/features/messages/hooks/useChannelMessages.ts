@@ -5,7 +5,14 @@ import { useMessageHub } from "./useMessageHub";
 import { useAuthStore } from "@/features/auth/store/authStore";
 import { getCurrentUserId } from "@/features/messages/utils/tokenUtils";
 import { applyReactionChange } from "@/features/messages/utils/reactionUtils";
-import type { MessageReactionChangedEvent } from "./useMessageHub";
+import type {
+    MessageReactionChangedEvent,
+    MessageUpdatedEvent,
+} from "./useMessageHub";
+import {
+    applyMessageEdit,
+    removeMessage,
+} from "@/features/messages/utils/messageStateUtils";
 
 type ConnectionStatus =
     | "disconnected"
@@ -114,11 +121,7 @@ export function useChannelMessages(channelId: string) {
             try {
                 await messageService.deleteMessage(channelId, messageId);
 
-                setMessages((currentMessages) =>
-                    currentMessages.filter(
-                        (message) => message.id !== messageId,
-                    ),
-                );
+                setMessages((current) => removeMessage(current, messageId));
             } catch (requestError: unknown) {
                 const message =
                     requestError instanceof Error
@@ -126,6 +129,30 @@ export function useChannelMessages(channelId: string) {
                         : "Unable to delete message.";
 
                 setError(message);
+                throw requestError;
+            }
+        },
+        [channelId],
+    );
+
+    const editMessage = useCallback(
+        async (messageId: string, content: string) => {
+            setError(null);
+
+            try {
+                const result = await messageService.editMessage(
+                    channelId,
+                    messageId,
+                    content,
+                );
+
+                setMessages((current) => applyMessageEdit(current, result));
+            } catch (requestError: unknown) {
+                setError(
+                    requestError instanceof Error
+                        ? requestError.message
+                        : "Unable to edit message.",
+                );
                 throw requestError;
             }
         },
@@ -173,9 +200,11 @@ export function useChannelMessages(channelId: string) {
     }, [loadMessages]);
 
     const handleMessageDeleted = useCallback((messageId: string) => {
-        setMessages((currentMessages) =>
-            currentMessages.filter((message) => message.id !== messageId),
-        );
+        setMessages((current) => removeMessage(current, messageId));
+    }, []);
+
+    const handleMessageUpdated = useCallback((event: MessageUpdatedEvent) => {
+        setMessages((current) => applyMessageEdit(current, event));
     }, []);
 
     const handleConnected = useCallback(() => {
@@ -201,6 +230,7 @@ export function useChannelMessages(channelId: string) {
         channelId,
         onMessageCreated: handleMessageCreated,
         onMessageDeleted: handleMessageDeleted,
+        onMessageUpdated: handleMessageUpdated,
         onMessageReactionChanged: handleMessageReactionChanged,
         onConnected: handleConnected,
         onStatusChange: handleStatusChange,
@@ -215,6 +245,7 @@ export function useChannelMessages(channelId: string) {
         error,
         sendMessage,
         sendAttachments,
+        editMessage,
         deleteMessage,
         toggleReaction,
         reloadMessages: loadMessages,
