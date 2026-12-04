@@ -1,3 +1,4 @@
+import { UserAvatar } from "@/features/profile/components/UserAvatar";
 import type { SyntheticEvent } from "react";
 import type { SpaceMember } from "@/api/spacesApi";
 
@@ -79,10 +80,15 @@ export function SpaceMembersSection({
                                         className="workspace-member-row"
                                         key={member.userId}
                                     >
-                                        <div>
-                                            <strong>{member.email}</strong>
+                                        <UserAvatar
+                                            displayName={member.displayName}
+                                            avatarId={member.avatarId}
+                                        />
+
+                                        <div className="workspace-member-info">
+                                            <strong>{member.displayName}</strong>
                                             <p className="rooms-message">
-                                                {member.role}
+                                                @{member.email.split("@")[0]} · {member.role}
                                                 {isOwner ? " · Space owner" : ""}
                                             </p>
                                         </div>

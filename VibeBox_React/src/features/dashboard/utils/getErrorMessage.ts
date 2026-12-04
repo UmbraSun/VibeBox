@@ -5,7 +5,9 @@ export function getErrorMessage(
     fallback: string,
 ): string {
     if (axios.isAxiosError(error)) {
-        return error.response?.data?.message ?? fallback;
+        const data = error.response?.data;
+
+        return data?.message ?? data?.error ?? fallback;
     }
 
     if (error instanceof Error) {

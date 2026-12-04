@@ -14,6 +14,8 @@ export interface ConversationSummaryResponse {
     lastMessageAtUtc: string | null;
     otherUserId: string | null;
     otherUserEmail: string | null;
+    otherUserDisplayName: string | null;
+    otherUserAvatarId: string | null;
     lastReadAtUtc: string | null;
     unreadCount: number;
     lastMessageContent: string | null;
@@ -25,6 +27,8 @@ export interface ConversationSummaryResponse {
 export interface ConversationMemberResponse {
     userId: string;
     email: string;
+    displayName: string;
+    avatarId: string | null;
     joinedAtUtc: string;
 }
 

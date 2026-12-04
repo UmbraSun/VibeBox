@@ -13,6 +13,8 @@ export interface MessageResponse {
     channelId: string | null;
     senderId: string;
     senderEmail: string;
+    senderDisplayName: string;
+    senderAvatarId: string | null;
     content: string | null;
     createdAtUtc: string;
     updatedAtUtc: string | null;
@@ -32,6 +34,7 @@ export interface MessageReplyResponse {
     id: string;
     senderId: string;
     senderEmail: string;
+    senderDisplayName: string;
     content: string | null;
 }
 

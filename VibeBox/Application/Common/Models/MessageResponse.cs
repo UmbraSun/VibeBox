@@ -5,6 +5,8 @@ public sealed record MessageResponse(
     Guid? ChannelId,
     Guid SenderId,
     string SenderEmail,
+    string SenderDisplayName,
+    Guid? SenderAvatarId,
     string? Content,
     DateTime CreatedAtUtc,
     DateTime? UpdatedAtUtc,

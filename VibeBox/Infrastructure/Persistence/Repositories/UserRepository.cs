@@ -37,6 +37,15 @@ public sealed class UserRepository : IUserRepository
             .FirstOrDefaultAsync(x => x.Email == email, cancellationToken);
     }
 
+    public Task<User?> GetByAvatarIdAsync(
+        Guid avatarId,
+        CancellationToken cancellationToken)
+    {
+        return _context.Users
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.AvatarId == avatarId, cancellationToken);
+    }
+
     public Task<User?> GetByIdAsync(
         Guid userId,
         CancellationToken cancellationToken)
@@ -55,8 +64,9 @@ public sealed class UserRepository : IUserRepository
             .AsNoTracking()
             .Where(x =>
                 x.Id != excludedUserId &&
-                EF.Functions.ILike(x.Email, $"%{email}%"))
-            .OrderBy(x => x.Email)
+                (EF.Functions.ILike(x.Email, $"%{email}%") ||
+                 EF.Functions.ILike(x.DisplayName, $"%{email}%")))
+            .OrderBy(x => x.DisplayName)
             .Take(limit)
             .ToListAsync(cancellationToken);
     }

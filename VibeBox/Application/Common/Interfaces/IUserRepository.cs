@@ -43,6 +43,11 @@ public interface IUserRepository
     /// <param name="userId"></param>
     /// <param name="cancellationToken"></param>
     /// <returns></returns>
+    /// <summary>Gets a read-only user by the id of their current avatar.</summary>
+    Task<User?> GetByAvatarIdAsync(
+        Guid avatarId,
+        CancellationToken cancellationToken);
+
     Task<User?> GetByIdAsync(
         Guid userId,
         CancellationToken cancellationToken);

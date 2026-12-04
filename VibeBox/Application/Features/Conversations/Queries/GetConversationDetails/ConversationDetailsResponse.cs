@@ -11,4 +11,6 @@ public sealed record ConversationDetailsResponse(
 public sealed record ConversationMemberResponse(
     Guid UserId,
     string Email,
+    string DisplayName,
+    Guid? AvatarId,
     DateTime JoinedAtUtc);

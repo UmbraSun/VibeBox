@@ -37,7 +37,13 @@ A message belongs to exactly one context: a channel or a conversation. Replies a
 
 Attachments are stored separately from PostgreSQL. Access to downloads is checked on the backend considering the user's membership in the corresponding workspace or conversation. Files are served as streams, without preloading the entire content into memory.
 
+User avatars use the same storage. They are served without authentication from `/api/avatars/{avatarId}`: the id is random and changes on every upload, so responses can be cached indefinitely.
+
 Deletion of objects from the storage is performed through the Outbox. Worker picks up available tasks with a time-limited lock. `LockId` protects the record from being changed by an outdated handler after a subsequent task capture.
+
+## Search
+
+`ISearchRepository` (Infrastructure) searches only what the user can access: their spaces and those spaces' channels, and their conversations. Message search uses PostgreSQL full text: a GIN expression index on `to_tsvector('simple', "Content")`, and a prefix tsquery built from the letters and digits of each search word, so user input never reaches tsquery syntax. Results are ordered newest first and paged with a message cursor.
 
 ## Realtime
 

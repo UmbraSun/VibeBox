@@ -22,6 +22,16 @@ public sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.HasIndex(x => x.Email)
             .IsUnique();
 
+        builder.Property(x => x.DisplayName)
+            .HasMaxLength(User.DisplayNameMaxLength)
+            .IsRequired();
+
+        builder.Property(x => x.AvatarContentType)
+            .HasMaxLength(100);
+
+        builder.HasIndex(x => x.AvatarId)
+            .IsUnique();
+
         builder.Property(x => x.PasswordHash)
             .IsRequired();
 

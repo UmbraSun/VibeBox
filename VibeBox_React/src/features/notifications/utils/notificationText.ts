@@ -12,7 +12,7 @@ function describeLocation(notification: NotificationResponse): string {
 }
 
 export function getNotificationText(notification: NotificationResponse): string {
-    const actor = notification.actorEmail;
+    const actor = notification.actorDisplayName;
 
     switch (notification.type) {
         case NotificationType.Mention:

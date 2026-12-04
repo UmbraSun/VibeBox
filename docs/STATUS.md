@@ -26,6 +26,8 @@ The core functionality of the platform has been implemented. The project is curr
 - Basic LiveKit integration on the backend.
 - LiveKit video calls on the frontend (audited and manually verified): device preview before joining, selected devices applied in the call, adaptive stream and dynacast for group calls, explicit handling of disconnect reasons and media device failures, LiveKit bundle loaded on demand.
 - Legacy WebRTC/SignalR call signaling removed from the frontend.
+- User profiles: display name, avatar, and password change.
+- Search across messages, channels, and spaces the user can access.
 
 ## Future development plan
 
@@ -76,7 +78,7 @@ Known limitations (by decision, revisit when needed):
 
 ### 5. Preparation for Deployment
 
-Target: one Docker Compose stack on a VPS, using built-in ASP.NET Core features only (no new packages). See [DEPLOYMENT.md](DEPLOYMENT.md). Implemented and verified locally in containers:
+Target: one Docker Compose stack on a VPS, using built-in ASP.NET Core features only (no new packages). See [DEPLOYMENT.md](DEPLOYMENT.md). Completed and verified:
 
 - Stack (`deploy/`): Caddy (serves the React build, proxies `/api`, `/hubs`, `/health`, automatic HTTPS, HSTS and security headers), API, PostgreSQL 18, RustFS with a one-shot bucket initializer; LiveKit stays external (LiveKit Cloud). Dockerfiles for the API (non-root, multi-stage) and the client.
 - Configuration: `appsettings.Production.json` (JSON console logs); secrets only in the server's `deploy/.env`, passed as environment variables; the API fails at startup on a JWT key shorter than 32 bytes.
@@ -87,14 +89,24 @@ Target: one Docker Compose stack on a VPS, using built-in ASP.NET Core features 
 - Logging and monitoring: structured JSON logs with rotation; expected 4xx exceptions no longer logged as errors; container restart policies; external uptime monitoring of `/health/ready`.
 - Backups: daily `pg_dump` script with retention, documented restore, attachment volume backup guidance.
 
-Remaining on the target host: deploy with a real domain and certificate, then verify login, uploads, and a video call there.
-
 ### 6. Further Platform Development
 
 Once the core stages are complete, the following may be considered:
 
-- User profile editing and account settings.
-- Searching for users, messages, and spaces.
+- User profile editing and account settings — completed and manually verified:
+  - Display name (defaults to the email local part, backfilled for existing users by the `AddUserProfile` migration) shown instead of emails in messages, replies, members, conversations, notifications, user search, and LiveKit participant names. `@mentions` keep using the email local part, shown in the profile and member list.
+  - Avatar: PNG/JPEG/WebP up to 2 MB with signature check; each upload gets a new id, the previous object is deleted via the outbox; served anonymously at `/api/avatars/{id}` with a one-year cache, since image tags cannot send the bearer token and the id is unguessable.
+  - Password change: verifies the current password, revokes all other sessions' refresh tokens, and returns new tokens for the current session; rate-limited like the auth endpoints.
+  - UI: profile button in the dashboard header opens a dialog with avatar, display name, and password sections.
+  - Validation errors now include a readable `error` message (shown by the client) next to the per-field `errors`.
+  - Not covered (revisit if needed): other users see profile changes after their next data load (no realtime push).
+- Searching for users, messages, and spaces — implemented, pending manual verification:
+  - Header search box (debounced, at least 2 characters) with results grouped into spaces, channels, and messages; clicking a result opens it the same way notifications do. People search remains in the direct-messages panel.
+  - Messages: PostgreSQL full-text search with the `simple` configuration (no stemming, works for mixed Russian/English), every word required, word-prefix matching; newest first, paged by cursor; matches highlighted in a snippet. Only channels of the user's spaces and the user's conversations are searched.
+  - Index: GIN expression index on `to_tsvector('simple', "Content")` (migration `AddMessageSearchIndex`), chosen over a stored column so message reads do not load a tsvector.
+  - Spaces and channels: case-insensitive name match among the user's spaces, with LIKE wildcards escaped.
+  - Measured on ~812k messages: specific terms 3–45 ms; a term present in nearly every message ~250 ms (all matches must be collected and sorted to return the newest 20).
+  - Not covered (revisit if needed): scrolling to the matched message after opening it.
 - Expanded management of members and roles.
 - Enhanced user experience for video calls, including calls from direct and group conversations.
 - Improved handling of media files and previews.
@@ -115,6 +127,6 @@ Do not implement prematurely without a proven need:
 
 ## Current Development Status
 
-Stages 1 (video calls), 2 (messaging), 3 (notifications), and 4 (reliability and performance) are complete. Stage 5 (deployment preparation) is implemented and verified locally in containers.
+Stages 1 (video calls), 2 (messaging), 3 (notifications), and 4 (reliability and performance) are complete. Stage 5 (deployment preparation) is complete.
 
-**Next Steps:** Deploy to the target VPS and verify there (see [DEPLOYMENT.md](DEPLOYMENT.md)), then Stage 6.
+**Next Steps:** Manually verify search, then refactor the existing code base.

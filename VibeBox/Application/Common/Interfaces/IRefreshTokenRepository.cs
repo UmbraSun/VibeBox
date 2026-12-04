@@ -32,6 +32,12 @@ public interface IRefreshTokenRepository
     /// </summary>
     /// <param name="cancellationToken"></param>
     /// <returns></returns>
+    /// <summary>Gets the user's unrevoked, unexpired refresh tokens for modification.</summary>
+    Task<IReadOnlyList<RefreshToken>> GetActiveByUserIdAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken);
+
     Task SaveChangesAsync(
         CancellationToken cancellationToken);
 }

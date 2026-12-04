@@ -150,7 +150,7 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("messages", null, t =>
                         {
-                            t.HasCheckConstraint("CK_messages_ChannelOrConversation", "(\"ChannelId\" IS NOT NULL AND \"ConversationId\" IS NULL)\r\nOR\r\n(\"ChannelId\" IS NULL AND \"ConversationId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_messages_ChannelOrConversation", "(\"ChannelId\" IS NOT NULL AND \"ConversationId\" IS NULL)\nOR\n(\"ChannelId\" IS NULL AND \"ConversationId\" IS NOT NULL)");
                         });
                 });
 
@@ -395,8 +395,20 @@ namespace Infrastructure.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("AvatarContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid?>("AvatarId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("DisplayName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<string>("Email")
                         .IsRequired()
@@ -408,6 +420,9 @@ namespace Infrastructure.Migrations
                         .HasColumnType("text");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AvatarId")
+                        .IsUnique();
 
                     b.HasIndex("Email")
                         .IsUnique();

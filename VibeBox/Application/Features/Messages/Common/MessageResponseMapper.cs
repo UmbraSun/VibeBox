@@ -61,6 +61,8 @@ public static class MessageResponseMapper
             message.ChannelId,
             message.SenderId,
             message.Sender.Email,
+            message.Sender.DisplayName,
+            message.Sender.AvatarId,
             message.Content,
             message.CreatedAtUtc,
             message.UpdatedAtUtc,
@@ -78,6 +80,7 @@ public static class MessageResponseMapper
                     message.ReplyToMessage.Id,
                     message.ReplyToMessage.SenderId,
                     message.ReplyToMessage.Sender.Email,
+                    message.ReplyToMessage.Sender.DisplayName,
                     message.ReplyToMessage.Content),
             reactions);
     }

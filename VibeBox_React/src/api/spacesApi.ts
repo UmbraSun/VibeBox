@@ -30,6 +30,8 @@ export interface CreateChannelRequest {
 export interface SpaceMember {
     userId: string;
     email: string;
+    displayName: string;
+    avatarId: string | null;
     role: string;
     joinedAtUtc: string;
 }

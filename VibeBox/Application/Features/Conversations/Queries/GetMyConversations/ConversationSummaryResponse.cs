@@ -8,6 +8,8 @@ public sealed record ConversationSummaryResponse(
     DateTime? LastMessageAtUtc,
     Guid? OtherUserId,
     string? OtherUserEmail,
+    string? OtherUserDisplayName,
+    Guid? OtherUserAvatarId,
     DateTime? LastReadAtUtc,
     string? LastMessageContent,
     DateTime? LastMessageCreatedAtUtc,

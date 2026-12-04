@@ -105,7 +105,7 @@ export function MessageComposer({
                 <div className="channel-chat-replying">
                     <div>
                         <strong>
-                            Replying to {replyToMessage.senderEmail}
+                            Replying to {replyToMessage.senderDisplayName}
                         </strong>
 
                         <p>

@@ -18,6 +18,8 @@ This project is intended as a pet project for technology demonstration, as well 
 ## Core Features
 
 - Authentication with access and refresh tokens.
+- User profiles: display names, avatars, and password change.
+- Search across messages, channels, and spaces.
 - Workspaces, members, and text/audio channels.
 - One-on-one and group messaging.
 - Messages, replies, reactions, and attachments.

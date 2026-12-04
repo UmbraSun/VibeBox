@@ -1,6 +1,6 @@
 
 import { lazy, Suspense, useState } from "react";
-import type { NotificationResponse } from "@/api/notificationsApi";
+import type { NavigationTarget } from "@/features/dashboard/types/navigation";
 import { DashboardHeader } from "@/features/dashboard/components/DashboardHeader";
 import { SpacesSection } from "@/features/dashboard/components/SpacesSection";
 import { ChannelsSection } from "@/features/dashboard/components/ChannelsSection";
@@ -21,13 +21,14 @@ export function DashboardPage() {
     const [selectedConversationId, setSelectedConversationId] =
         useState<string | null>(null);
 
-    function handleOpenNotification(notification: NotificationResponse) {
-        if (notification.conversationId) {
-            setSelectedConversationId(notification.conversationId);
-        } else if (notification.spaceId && notification.channelId) {
-            dashboard.openChannel(notification.spaceId, notification.channelId);
-        } else if (notification.spaceId) {
-            dashboard.openSpace(notification.spaceId);
+    // Shared by notifications and search results.
+    function openLocation(target: NavigationTarget) {
+        if (target.conversationId) {
+            setSelectedConversationId(target.conversationId);
+        } else if (target.spaceId && target.channelId) {
+            dashboard.openChannel(target.spaceId, target.channelId);
+        } else if (target.spaceId) {
+            dashboard.openSpace(target.spaceId);
         }
     }
 
@@ -35,7 +36,7 @@ export function DashboardPage() {
         <main className="dashboard-page">
             <DashboardHeader
                 onLogout={() => void dashboard.handleLogout()}
-                onOpenNotification={handleOpenNotification}
+                onNavigate={openLocation}
             />
 
             <section className="dashboard-content">

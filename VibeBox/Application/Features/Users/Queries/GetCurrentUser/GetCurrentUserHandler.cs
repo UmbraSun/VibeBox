@@ -31,9 +31,6 @@ public sealed class GetCurrentUserHandler
                 "User was not found.");
         }
 
-        return new GetCurrentUserResponse(
-            user.Id,
-            user.Email,
-            user.CreatedAtUtc);
+        return GetCurrentUserResponse.From(user);
     }
 }

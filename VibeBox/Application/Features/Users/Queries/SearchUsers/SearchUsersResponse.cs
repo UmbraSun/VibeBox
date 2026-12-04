@@ -2,4 +2,6 @@
 
 public sealed record SearchUsersResponse(
     Guid Id,
-    string Email);
+    string Email,
+    string DisplayName,
+    Guid? AvatarId);

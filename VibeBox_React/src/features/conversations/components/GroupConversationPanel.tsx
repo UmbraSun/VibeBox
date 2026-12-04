@@ -1,4 +1,5 @@
 
+import { UserAvatar } from "@/features/profile/components/UserAvatar";
 import { useCallback, useEffect, useState } from "react";
 import {
     conversationsApi,
@@ -231,7 +232,12 @@ export function GroupConversationPanel({
                         key={member.userId}
                     >
                         <div>
-                            <span>{member.email}</span>
+                            <UserAvatar
+                                displayName={member.displayName}
+                                avatarId={member.avatarId}
+                                size="small"
+                            />
+                            <span>{member.displayName}</span>
 
                             {member.userId === currentUserId && (
                                 <small>You</small>
@@ -287,7 +293,7 @@ export function GroupConversationPanel({
                                 onClick={() => toggleUser(user.id)}
                             >
                                 {selectedUserIds.includes(user.id) ? "✓ " : ""}
-                                {user.email}
+                                {user.displayName} ({user.email})
                             </button>
                         ))}
                     </div>

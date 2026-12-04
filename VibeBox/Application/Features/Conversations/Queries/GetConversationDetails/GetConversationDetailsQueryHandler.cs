@@ -35,6 +35,8 @@ public sealed class GetConversationDetailsQueryHandler
             .Select(member => new ConversationMemberResponse(
                 member.UserId,
                 member.User.Email,
+                member.User.DisplayName,
+                member.User.AvatarId,
                 member.JoinedAtUtc))
             .OrderBy(member => member.JoinedAtUtc)
             .ToList();
