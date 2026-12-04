@@ -169,6 +169,17 @@ public sealed class ConversationRepository : IConversationRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<User>> GetMemberUsersAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        return await _context.ConversationMembers
+            .AsNoTracking()
+            .Where(member => member.ConversationId == conversationId)
+            .Select(member => member.User)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<Guid> CreateGroupAsync(
         Conversation conversation,
         CancellationToken cancellationToken)

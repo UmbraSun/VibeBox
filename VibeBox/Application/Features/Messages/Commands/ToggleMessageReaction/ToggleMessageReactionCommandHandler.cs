@@ -1,6 +1,7 @@
 ﻿using Application.Common.Exceptions;
 using Application.Common.Interfaces;
 using Domain.Entities;
+using FluentValidation;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.ToggleMessageReaction;
@@ -36,12 +37,12 @@ public sealed class ToggleMessageReactionCommandHandler
         CancellationToken cancellationToken)
     {
         if (request.ChannelId.HasValue == request.ConversationId.HasValue)
-            throw new ArgumentException(
+            throw new ValidationException(
                 "Exactly one parent identifier must be specified.");
 
         if (string.IsNullOrWhiteSpace(request.Emoji) ||
             request.Emoji.Length > 32)
-            throw new ArgumentException("Invalid emoji.");
+            throw new ValidationException("Invalid emoji.");
 
         var userId = _currentUserService.UserId;
 

@@ -10,7 +10,15 @@ import { useConversations } from "@/features/conversations/hooks/useConversation
 import { useUserSearch } from "@/features/conversations/hooks/useUserSearch";
 import { useMessageHub } from "@/features/messages/hooks/useMessageHub";
 
-export function DirectMessagesSection() {
+interface DirectMessagesSectionProps {
+    selectedConversationId: string | null;
+    onSelectConversation: (conversationId: string | null) => void;
+}
+
+export function DirectMessagesSection({
+    selectedConversationId,
+    onSelectConversation,
+}: DirectMessagesSectionProps) {
     const {
         conversations,
         isLoading,
@@ -77,8 +85,6 @@ export function DirectMessagesSection() {
     } = useUserSearch();
 
     const [search, setSearch] = useState("");
-    const [selectedConversationId, setSelectedConversationId] =
-        useState<string | null>(null);
     const [selectedConversationName, setSelectedConversationName] =
         useState("");
     const [isGroupCreationOpen, setIsGroupCreationOpen] = useState(false);
@@ -101,12 +107,12 @@ export function DirectMessagesSection() {
             previousConversationIdsRef.current.has(selectedId) &&
             !currentIds.has(selectedId)
         ) {
-            setSelectedConversationId(null);
+            onSelectConversation(null);
             setSelectedConversationName("");
         }
 
         previousConversationIdsRef.current = currentIds;
-    }, [conversations, selectedConversationId]);
+    }, [conversations, selectedConversationId, onSelectConversation]);
 
     useEffect(() => {
         if (!selectedConversationId) return;
@@ -148,7 +154,7 @@ export function DirectMessagesSection() {
         try {
             const conversationId = await createDirect(userId);
 
-            setSelectedConversationId(conversationId);
+            onSelectConversation(conversationId);
             setSelectedConversationName(email);
             setSearch("");
             clearSearch();
@@ -172,7 +178,7 @@ export function DirectMessagesSection() {
                 selectedGroupUsers.map((user) => user.id),
             );
 
-            setSelectedConversationId(conversationId);
+            onSelectConversation(conversationId);
             setSelectedConversationName(groupName.trim());
 
             setGroupName("");
@@ -189,7 +195,7 @@ export function DirectMessagesSection() {
         conversationId: string,
         name: string,
     ) {
-        setSelectedConversationId(conversationId);
+        onSelectConversation(conversationId);
         setSelectedConversationName(name);
     }
 
@@ -435,7 +441,7 @@ export function DirectMessagesSection() {
                                 )?.lastReadAtUtc ?? null
                             }
                             onLeaveGroup={() => {
-                                setSelectedConversationId(null);
+                                onSelectConversation(null);
                                 setSelectedConversationName("");
                                 void loadConversations();
                             }}

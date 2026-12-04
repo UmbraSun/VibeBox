@@ -1,4 +1,6 @@
 ﻿using Application.Common.Behaviors;
+using Application.Features.Messages.Common;
+using Application.Features.Notifications.Common;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -20,6 +22,9 @@ public static class DependencyInjectionExtensions
         });
 
         services.AddValidatorsFromAssembly(assembly);
+
+        services.AddScoped<OwnMessageAccessor>();
+        services.AddScoped<MessageNotificationFactory>();
 
         return services;
     }

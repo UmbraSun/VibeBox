@@ -74,7 +74,7 @@ public sealed class Message
         };
     }
 
-    public void UpdateContent(string content, DateTime updatedAtUtc)
+    public void UpdateContent(string? content, DateTime updatedAtUtc)
     {
         Content = content;
         UpdatedAtUtc = updatedAtUtc;

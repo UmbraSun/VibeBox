@@ -1,5 +1,6 @@
 import {
     messagesApi,
+    type EditedMessageResponse,
     type MessageResponse,
 } from "@/api/messagesApi";
 import { conversationsApi } from "@/api/conversationsApi";
@@ -134,6 +135,38 @@ export const messageService = {
         } catch (error: unknown) {
             throw new Error(
                 getErrorMessage(error, "Unable to toggle reaction."),
+            );
+        }
+    },
+
+    async editMessage(
+        channelId: string,
+        messageId: string,
+        content: string,
+    ): Promise<EditedMessageResponse> {
+        try {
+            return await messagesApi.editMessage(channelId, messageId, content);
+        } catch (error: unknown) {
+            throw new Error(
+                getErrorMessage(error, "Unable to edit message."),
+            );
+        }
+    },
+
+    async editConversationMessage(
+        conversationId: string,
+        messageId: string,
+        content: string,
+    ): Promise<EditedMessageResponse> {
+        try {
+            return await conversationsApi.editMessage(
+                conversationId,
+                messageId,
+                content,
+            );
+        } catch (error: unknown) {
+            throw new Error(
+                getErrorMessage(error, "Unable to edit message."),
             );
         }
     },

@@ -12,15 +12,21 @@ public sealed class AddSpaceMemberCommandHandler
     private readonly ISpaceRepository _spaceRepository;
     private readonly IUserRepository _userRepository;
     private readonly ICurrentUserService _currentUserService;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly IUserNotificationPublisher _notificationPublisher;
 
     public AddSpaceMemberCommandHandler(
         ISpaceRepository spaceRepository,
         IUserRepository userRepository,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        INotificationRepository notificationRepository,
+        IUserNotificationPublisher notificationPublisher)
     {
         _spaceRepository = spaceRepository;
         _userRepository = userRepository;
         _currentUserService = currentUserService;
+        _notificationRepository = notificationRepository;
+        _notificationPublisher = notificationPublisher;
     }
 
     public async Task Handle(
@@ -74,6 +80,18 @@ public sealed class AddSpaceMemberCommandHandler
             member,
             cancellationToken);
 
+        _notificationRepository.AddRange([
+            Notification.AddedToSpace(
+                user.Id,
+                currentUserId,
+                space.Id,
+                member.JoinedAtUtc)
+        ]);
+
         await _spaceRepository.SaveChangesAsync(cancellationToken);
+
+        await _notificationPublisher.PublishChangedAsync(
+            [user.Id],
+            cancellationToken);
     }
 }

@@ -20,6 +20,11 @@ interface MessageHubEvent {
     conversationId?: string;
 }
 
+export interface MessageUpdatedEvent extends MessageHubEvent {
+    content: string | null;
+    updatedAtUtc: string | null;
+}
+
 export interface MessageReactionChangedEvent {
     messageId: string;
     channelId?: string | null;
@@ -35,11 +40,13 @@ interface UseMessageHubOptions {
     conversationIds?: string[];
     onMessageCreated?: () => void;
     onMessageDeleted?: (messageId: string) => void;
+    onMessageUpdated?: (event: MessageUpdatedEvent) => void;
     onConnected: () => void;
     onStatusChange: (status: ConnectionStatus) => void;
     onError: (message: string) => void;
     onConversationMessageChanged?: (conversationId: string) => void;
     onConversationUpdated?: (conversationId: string) => void;
+    onNotificationsChanged?: () => void;
     onMessageReactionChanged?: (
         event: MessageReactionChangedEvent,
     ) => void;
@@ -51,11 +58,13 @@ export function useMessageHub({
     conversationIds,
     onMessageCreated,
     onMessageDeleted,
+    onMessageUpdated,
     onConnected,
     onStatusChange,
     onError,
     onConversationMessageChanged,
     onConversationUpdated,
+    onNotificationsChanged,
     onMessageReactionChanged,
 }: UseMessageHubOptions) {
     const conversationIdsKey = conversationIds?.join(",") ?? null;
@@ -74,7 +83,7 @@ export function useMessageHub({
             !isConversationList &&
             !conversationId &&
             !channelId &&
-            Boolean(onConversationUpdated);
+            (Boolean(onConversationUpdated) || Boolean(onNotificationsChanged));
 
         if (
             !isNotificationOnly &&
@@ -137,6 +146,19 @@ export function useMessageHub({
 
             if (eventId?.toLowerCase() === targetIds[0]?.toLowerCase()) {
                 onMessageDeleted?.(event.id);
+            }
+        }
+
+        // Conversation lists refresh previews through ConversationUpdated, so edits only matter for an open chat.
+        function handleMessageUpdated(event: MessageUpdatedEvent) {
+            if (!active || isConversationList) return;
+
+            const eventId = isConversation
+                ? event.conversationId
+                : event.channelId;
+
+            if (eventId?.toLowerCase() === targetIds[0]?.toLowerCase()) {
+                onMessageUpdated?.(event);
             }
         }
 
@@ -206,6 +228,10 @@ export function useMessageHub({
                 target.on("MessageDeleted", handleMessageDeleted);
             }
 
+            if (onMessageUpdated) {
+                target.on("MessageUpdated", handleMessageUpdated);
+            }
+
             if (onMessageReactionChanged) {
                 target.on(
                     "MessageReactionChanged",
@@ -215,6 +241,14 @@ export function useMessageHub({
 
             if (onConversationUpdated) {
                 target.on("ConversationUpdated", handleConversationUpdated);
+            }
+
+            if (onNotificationsChanged) {
+                target.on("NotificationsChanged", () => {
+                    if (active) {
+                        onNotificationsChanged();
+                    }
+                });
             }
 
             async function joinTargets() {
@@ -337,11 +371,13 @@ export function useMessageHub({
         conversationIdsKey,
         onMessageCreated,
         onMessageDeleted,
+        onMessageUpdated,
         onConnected,
         onStatusChange,
         onError,
         onConversationMessageChanged,
         onConversationUpdated,
+        onNotificationsChanged,
         onMessageReactionChanged,
     ]);
 }

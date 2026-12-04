@@ -1,5 +1,6 @@
 ﻿using Application.Common.Exceptions;
 using Application.Common.Interfaces;
+using Application.Features.Notifications.Common;
 using Domain.Entities;
 using Domain.Enums;
 using MediatR;
@@ -13,17 +14,26 @@ public sealed class SendMessageCommandHandler
     private readonly ISpaceRepository _spaceRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _context;
+    private readonly MessageNotificationFactory _notificationFactory;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly IUserNotificationPublisher _notificationPublisher;
 
     public SendMessageCommandHandler(
         IMessageRepository messageRepository,
         ISpaceRepository spaceRepository,
         ICurrentUserService currentUserService,
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        MessageNotificationFactory notificationFactory,
+        INotificationRepository notificationRepository,
+        IUserNotificationPublisher notificationPublisher)
     {
         _messageRepository = messageRepository;
         _spaceRepository = spaceRepository;
         _currentUserService = currentUserService;
         _context = context;
+        _notificationFactory = notificationFactory;
+        _notificationRepository = notificationRepository;
+        _notificationPublisher = notificationPublisher;
     }
 
     public async Task<Guid> Handle(
@@ -56,6 +66,8 @@ public sealed class SendMessageCommandHandler
                 "You are not a member of this space.");
         }
 
+        Guid? replyToSenderId = null;
+
         if (request.ReplyToMessageId.HasValue)
         {
             var replyToMessage = await _messageRepository.GetByIdAsync(
@@ -70,6 +82,8 @@ public sealed class SendMessageCommandHandler
                 throw new ConflictException(
                     "Reply message must belong to the same channel.");
             }
+
+            replyToSenderId = replyToMessage.SenderId;
         }
 
         var message = new Message(
@@ -80,8 +94,20 @@ public sealed class SendMessageCommandHandler
             DateTime.UtcNow,
             request.ReplyToMessageId);
 
+        var notifications = await _notificationFactory.CreateAsync(
+            message,
+            channel.SpaceId,
+            replyToSenderId,
+            cancellationToken);
+
+        _notificationRepository.AddRange(notifications);
+
         await _messageRepository.AddAsync(message, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);
+
+        await _notificationPublisher.PublishChangedAsync(
+            notifications.Select(notification => notification.UserId),
+            cancellationToken);
 
         return message.Id;
     }

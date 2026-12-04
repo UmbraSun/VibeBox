@@ -94,6 +94,13 @@ public interface IConversationRepository
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Gets the users who are members of the specified conversation.
+    /// </summary>
+    Task<IReadOnlyList<User>> GetMemberUsersAsync(
+        Guid conversationId,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Creates a new group conversation with the specified details and returns its unique identifier. This method is intended for scenarios where a new group conversation needs to be created, and it ensures that the conversation is properly initialized and stored in the repository.
     /// </summary>
     /// <param name="conversation">The conversation to create.</param>

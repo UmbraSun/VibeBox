@@ -1,4 +1,6 @@
 
+import { lazy, Suspense, useState } from "react";
+import type { NotificationResponse } from "@/api/notificationsApi";
 import { DashboardHeader } from "@/features/dashboard/components/DashboardHeader";
 import { SpacesSection } from "@/features/dashboard/components/SpacesSection";
 import { ChannelsSection } from "@/features/dashboard/components/ChannelsSection";
@@ -6,15 +8,34 @@ import { SpaceMembersSection } from "@/features/dashboard/components/SpaceMember
 import { useDashboard } from "@/features/dashboard/hooks/useDashboard";
 import { ChannelChat } from "@/features/messages/components/ChannelChat";
 import { DirectMessagesSection } from "@/features/conversations/components/DirectMessagesSection";
-import { LiveKitCall } from "@/features/rooms/components/LiveKitCall";
+
+// LiveKit is large and only needed in voice channels, so it is loaded on demand.
+const LiveKitCall = lazy(async () => {
+    const module = await import("@/features/rooms/components/LiveKitCall");
+    return { default: module.LiveKitCall };
+});
 
 export function DashboardPage() {
     const dashboard = useDashboard();
+
+    const [selectedConversationId, setSelectedConversationId] =
+        useState<string | null>(null);
+
+    function handleOpenNotification(notification: NotificationResponse) {
+        if (notification.conversationId) {
+            setSelectedConversationId(notification.conversationId);
+        } else if (notification.spaceId && notification.channelId) {
+            dashboard.openChannel(notification.spaceId, notification.channelId);
+        } else if (notification.spaceId) {
+            dashboard.openSpace(notification.spaceId);
+        }
+    }
 
     return (
         <main className="dashboard-page">
             <DashboardHeader
                 onLogout={() => void dashboard.handleLogout()}
+                onOpenNotification={handleOpenNotification}
             />
 
             <section className="dashboard-content">
@@ -24,7 +45,10 @@ export function DashboardPage() {
                     Create spaces, chat in text channels, or join voice channels.
                 </p>
 
-                <DirectMessagesSection />
+                <DirectMessagesSection
+                    selectedConversationId={selectedConversationId}
+                    onSelectConversation={setSelectedConversationId}
+                />
 
                 <SpacesSection
                     spaces={dashboard.spaces}
@@ -84,9 +108,16 @@ export function DashboardPage() {
                             Voice · {dashboard.selectedChannel.name}
                         </h2>
 
-                        <LiveKitCall
-                            channelId={dashboard.selectedChannel.id}
-                        />
+                        <Suspense
+                            fallback={
+                                <p className="rooms-message">Loading video room...</p>
+                            }
+                        >
+                            <LiveKitCall
+                                key={dashboard.selectedChannel.id}
+                                channelId={dashboard.selectedChannel.id}
+                            />
+                        </Suspense>
                     </section>
                 )}
             </section>

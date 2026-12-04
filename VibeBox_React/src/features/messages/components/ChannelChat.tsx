@@ -37,10 +37,16 @@ export function ChannelChat({
         sendAttachments,
         toggleReaction,
         deleteMessage,
+        editMessage,
     } = useChannelMessages(channelId);
 
     const [replyToMessage, setReplyToMessage] =
         useState<MessageResponse | null>(null);
+
+    // Resolved against live messages: a deleted target drops out instead of failing the next send.
+    const activeReplyToMessage = replyToMessage
+        ? messages.find((message) => message.id === replyToMessage.id) ?? null
+        : null;
 
     const messagesContainerRef = useRef<HTMLDivElement>(null);
 
@@ -133,6 +139,7 @@ export function ChannelChat({
                     currentUserId={currentUserId}
                     deletingMessageId={deletingMessageId}
                     onDelete={handleDeleteMessage}
+                    onEdit={editMessage}
                     onImageClick={(url, fileName) =>
                         setLightbox({ url, fileName })
                     }
@@ -146,7 +153,7 @@ export function ChannelChat({
 
             <MessageComposer
                 isSending={isSending}
-                replyToMessage={replyToMessage}
+                replyToMessage={activeReplyToMessage}
                 onCancelReply={() => setReplyToMessage(null)}
                 onSend={handleSend}
             />

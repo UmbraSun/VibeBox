@@ -1,6 +1,10 @@
 
 import { apiClient } from "@/api/apiClient";
-import type { MessageResponse, SendMessageRequest } from "@/api/messagesApi";
+import type {
+    EditedMessageResponse,
+    MessageResponse,
+    SendMessageRequest,
+} from "@/api/messagesApi";
 
 export interface ConversationSummaryResponse {
     id: string;
@@ -196,6 +200,19 @@ export const conversationsApi = {
         const response = await apiClient.post<boolean>(
             `/conversations/${conversationId}/messages/${messageId}/reactions`,
             { emoji },
+        );
+
+        return response.data;
+    },
+
+    async editMessage(
+        conversationId: string,
+        messageId: string,
+        content: string,
+    ): Promise<EditedMessageResponse> {
+        const response = await apiClient.patch<EditedMessageResponse>(
+            `/conversations/${conversationId}/messages/${messageId}`,
+            { content },
         );
 
         return response.data;

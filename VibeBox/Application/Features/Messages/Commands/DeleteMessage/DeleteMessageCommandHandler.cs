@@ -1,7 +1,6 @@
-﻿using Application.Common.Exceptions;
-using Application.Common.Interfaces;
+﻿using Application.Common.Interfaces;
+using Application.Features.Messages.Common;
 using Domain.Entities;
-using FluentValidation;
 using MediatR;
 
 namespace Application.Features.Messages.Commands.DeleteMessage;
@@ -9,85 +8,40 @@ namespace Application.Features.Messages.Commands.DeleteMessage;
 public sealed class DeleteMessageCommandHandler
     : IRequestHandler<DeleteMessageCommand>
 {
+    private readonly OwnMessageAccessor _ownMessageAccessor;
     private readonly IMessageRepository _messageRepository;
-    private readonly ISpaceRepository _spaceRepository;
-    private readonly IConversationRepository _conversationRepository;
-    private readonly ICurrentUserService _currentUserService;
     private readonly IApplicationDbContext _context;
+    private readonly INotificationRepository _notificationRepository;
+    private readonly IUserNotificationPublisher _notificationPublisher;
 
     public DeleteMessageCommandHandler(
+        OwnMessageAccessor ownMessageAccessor,
         IMessageRepository messageRepository,
-        ISpaceRepository spaceRepository,
-        IConversationRepository conversationRepository,
-        ICurrentUserService currentUserService,
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        INotificationRepository notificationRepository,
+        IUserNotificationPublisher notificationPublisher)
     {
+        _ownMessageAccessor = ownMessageAccessor;
         _messageRepository = messageRepository;
-        _spaceRepository = spaceRepository;
-        _conversationRepository = conversationRepository;
-        _currentUserService = currentUserService;
         _context = context;
+        _notificationRepository = notificationRepository;
+        _notificationPublisher = notificationPublisher;
     }
 
     public async Task Handle(
         DeleteMessageCommand request,
         CancellationToken cancellationToken)
     {
-        if (request.ChannelId.HasValue == request.ConversationId.HasValue)
-        {
-            throw new ValidationException(
-                "Exactly one of ChannelId or ConversationId must be specified.");
-        }
-
-        var currentUserId = _currentUserService.UserId;
-
-        var message = await _messageRepository.GetByIdAsync(
+        var message = await _ownMessageAccessor.GetAsync(
+            request.ChannelId,
+            request.ConversationId,
             request.MessageId,
             cancellationToken);
 
-        if (message is null ||
-            message.ChannelId != request.ChannelId ||
-            message.ConversationId != request.ConversationId)
-        {
-            throw new KeyNotFoundException("Message was not found.");
-        }
-
-        if (message.SenderId != currentUserId)
-        {
-            throw new ForbiddenAccessException(
-                "You can only delete your own messages.");
-        }
-
-        if (request.ChannelId.HasValue)
-        {
-            var channel = await _spaceRepository.GetChannelByIdAsync(
-                request.ChannelId.Value,
-                cancellationToken);
-
-            if (channel is null)
-                throw new KeyNotFoundException("Channel was not found.");
-
-            var member = await _spaceRepository.GetMemberAsync(
-                channel.SpaceId,
-                currentUserId,
-                cancellationToken);
-
-            if (member is null)
-            {
-                throw new ForbiddenAccessException(
-                    "You are not a member of this space.");
-            }
-        }
-        else
-        {
-            var conversation = await _conversationRepository.GetByIdForMemberAsync(
-                request.ConversationId!.Value,
-                currentUserId,
-                cancellationToken);
-
-            if (conversation is null)
-                throw new KeyNotFoundException("Conversation was not found.");
-        }
+        // Notifications about this message cascade with it; their recipients' counters must refresh.
+        var notificationRecipientIds = await _notificationRepository.GetRecipientIdsForMessageAsync(
+            message.Id,
+            cancellationToken);
 
         var now = DateTime.UtcNow;
 
@@ -100,8 +54,13 @@ public sealed class DeleteMessageCommandHandler
                     now));
         }
 
+        // Reactions and attachment rows cascade; replies keep their content and lose the reference (SET NULL).
         _messageRepository.Remove(message);
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        await _notificationPublisher.PublishChangedAsync(
+            notificationRecipientIds,
+            cancellationToken);
     }
 }

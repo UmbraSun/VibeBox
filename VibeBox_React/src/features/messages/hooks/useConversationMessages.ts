@@ -8,7 +8,14 @@ import {
 import type { MessageResponse } from "@/api/messagesApi";
 import { messageService } from "@/features/messages/services/messageService";
 import { useMessageHub } from "./useMessageHub";
-import type { MessageReactionChangedEvent } from "./useMessageHub";
+import type {
+    MessageReactionChangedEvent,
+    MessageUpdatedEvent,
+} from "./useMessageHub";
+import {
+    applyMessageEdit,
+    removeMessage,
+} from "@/features/messages/utils/messageStateUtils";
 import { useAuthStore } from "@/features/auth/store/authStore";
 import { getCurrentUserId } from "@/features/messages/utils/tokenUtils";
 import { applyReactionChange } from "@/features/messages/utils/reactionUtils";
@@ -357,9 +364,7 @@ export function useConversationMessages(conversationId: string) {
                     return;
                 }
 
-                setMessages((current) =>
-                    current.filter((message) => message.id !== messageId),
-                );
+                setMessages((current) => removeMessage(current, messageId));
             } catch (requestError: unknown) {
                 if (activeConversationIdRef.current === conversationId) {
                     setError(
@@ -370,6 +375,34 @@ export function useConversationMessages(conversationId: string) {
                     );
                 }
 
+                throw requestError;
+            }
+        },
+        [conversationId],
+    );
+
+    const editMessage = useCallback(
+        async (messageId: string, content: string) => {
+            setError(null);
+
+            try {
+                const result = await messageService.editConversationMessage(
+                    conversationId,
+                    messageId,
+                    content,
+                );
+
+                if (activeConversationIdRef.current !== conversationId) {
+                    return;
+                }
+
+                setMessages((current) => applyMessageEdit(current, result));
+            } catch (requestError: unknown) {
+                setError(
+                    requestError instanceof Error
+                        ? requestError.message
+                        : "Unable to edit message.",
+                );
                 throw requestError;
             }
         },
@@ -438,9 +471,11 @@ export function useConversationMessages(conversationId: string) {
     }, [refreshLatestMessages]);
 
     const handleMessageDeleted = useCallback((messageId: string) => {
-        setMessages((current) =>
-            current.filter((message) => message.id !== messageId),
-        );
+        setMessages((current) => removeMessage(current, messageId));
+    }, []);
+
+    const handleMessageUpdated = useCallback((event: MessageUpdatedEvent) => {
+        setMessages((current) => applyMessageEdit(current, event));
     }, []);
 
     const handleConnected = useCallback(() => {
@@ -491,6 +526,7 @@ export function useConversationMessages(conversationId: string) {
         conversationId,
         onMessageCreated: handleMessageCreated,
         onMessageDeleted: handleMessageDeleted,
+        onMessageUpdated: handleMessageUpdated,
         onConnected: handleConnected,
         onStatusChange: handleStatusChange,
         onMessageReactionChanged: handleMessageReactionChanged,
@@ -507,6 +543,7 @@ export function useConversationMessages(conversationId: string) {
         error,
         sendMessage,
         sendAttachments,
+        editMessage,
         deleteMessage,
         loadOlderMessages,
         toggleReaction,
