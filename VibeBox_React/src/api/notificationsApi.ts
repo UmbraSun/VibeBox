@@ -16,6 +16,7 @@ export interface NotificationResponse {
     type: NotificationType;
     actorId: string;
     actorEmail: string;
+    actorDisplayName: string;
     spaceId: string | null;
     spaceName: string | null;
     channelId: string | null;

@@ -33,8 +33,15 @@ public static class ExceptionHandlingExtensions
                                     x => x.Key,
                                     x => x.Select(e => e.ErrorMessage).ToArray());
 
+                            // "error" is a single readable message for clients; "errors" keeps the per-field details.
+                            var error = validationException.Errors
+                                .Select(x => x.ErrorMessage)
+                                .FirstOrDefault()
+                                ?? validationException.Message;
+
                             await context.Response.WriteAsJsonAsync(new
                             {
+                                error,
                                 errors
                             });
 

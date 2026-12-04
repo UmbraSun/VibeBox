@@ -90,7 +90,7 @@ export function DirectMessagesSection({
     const [isGroupCreationOpen, setIsGroupCreationOpen] = useState(false);
     const [groupName, setGroupName] = useState("");
     const [selectedGroupUsers, setSelectedGroupUsers] = useState<
-        { id: string; email: string }[]
+        { id: string; displayName: string }[]
     >([]);
 
     const previousConversationIdsRef = useRef<Set<string>>(new Set());
@@ -126,7 +126,7 @@ export function DirectMessagesSection({
         const name =
             selectedConversation.type.toLowerCase() === "group"
                 ? selectedConversation.name ?? "Group"
-                : selectedConversation.otherUserEmail ?? "Conversation";
+                : selectedConversation.otherUserDisplayName ?? "Conversation";
 
         setSelectedConversationName((current) =>
             current === name ? current : name,
@@ -138,14 +138,14 @@ export function DirectMessagesSection({
         await searchUsers(value);
     }
 
-    async function handleSelectUser(userId: string, email: string) {
+    async function handleSelectUser(userId: string, displayName: string) {
         if (isGroupCreationOpen) {
             setSelectedGroupUsers((current) => {
                 if (current.some((user) => user.id === userId)) {
                     return current.filter((user) => user.id !== userId);
                 }
 
-                return [...current, { id: userId, email }];
+                return [...current, { id: userId, displayName }];
             });
 
             return;
@@ -155,7 +155,7 @@ export function DirectMessagesSection({
             const conversationId = await createDirect(userId);
 
             onSelectConversation(conversationId);
-            setSelectedConversationName(email);
+            setSelectedConversationName(displayName);
             setSearch("");
             clearSearch();
         } catch {
@@ -243,7 +243,7 @@ export function DirectMessagesSection({
                                                 )
                                             }
                                         >
-                                            {user.email} ×
+                                            {user.displayName} ×
                                         </button>
                                     ))}
                                 </div>
@@ -299,14 +299,14 @@ export function DirectMessagesSection({
                                         onClick={() =>
                                             void handleSelectUser(
                                                 user.id,
-                                                user.email,
+                                                user.displayName,
                                             )
                                         }
                                     >
                                         {isGroupCreationOpen &&
                                             selectedGroupUsers.some((item) => item.id === user.id)
-                                            ? `✓ ${user.email}`
-                                            : user.email}
+                                            ? `✓ ${user.displayName} (${user.email})`
+                                            : `${user.displayName} (${user.email})`}
                                     </button>
                                 ))}
                             </div>
@@ -357,7 +357,7 @@ export function DirectMessagesSection({
                                         const name =
                                             conversation.type.toLowerCase() === "group"
                                                 ? conversation.name ?? "Group"
-                                                : conversation.otherUserEmail ?? "Conversation";
+                                                : conversation.otherUserDisplayName ?? "Conversation";
 
                                         return (
                                             <button

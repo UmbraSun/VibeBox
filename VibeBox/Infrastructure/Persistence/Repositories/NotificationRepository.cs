@@ -63,6 +63,7 @@ public sealed class NotificationRepository : INotificationRepository
                 notification.Type,
                 notification.ActorId,
                 notification.Actor.Email,
+                notification.Actor.DisplayName,
                 notification.SpaceId,
                 notification.Space != null ? notification.Space.Name : null,
                 notification.ChannelId,

@@ -61,6 +61,8 @@ public sealed class GetMyConversationsQueryHandler
                 conversation.LastMessageAtUtc,
                 otherMember?.UserId,
                 otherMember?.User.Email,
+                otherMember?.User.DisplayName,
+                otherMember?.User.AvatarId,
                 currentMember.LastReadAtUtc,
                 lastMessage?.Content,
                 lastMessage?.CreatedAtUtc,

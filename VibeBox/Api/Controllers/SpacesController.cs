@@ -95,6 +95,8 @@ public sealed class SpacesController : ControllerBase
             .Select(member => new SpaceMemberResponse(
                 member.UserId,
                 member.User.Email,
+                member.User.DisplayName,
+                member.User.AvatarId,
                 member.Role.ToString(),
                 member.JoinedAtUtc))
             .ToList();

@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { NotificationResponse } from "@/api/notificationsApi";
 import { useNotifications } from "@/features/notifications/hooks/useNotifications";
+import { useDismiss } from "@/hooks/useDismiss";
 import { getNotificationText } from "@/features/notifications/utils/notificationText";
 
 interface NotificationBellProps {
@@ -22,29 +23,8 @@ export function NotificationBell({ onOpenNotification }: NotificationBellProps) 
         markAllAsRead,
     } = useNotifications(isOpen);
 
-    useEffect(() => {
-        if (!isOpen) return;
-
-        function handlePointerDown(event: PointerEvent) {
-            if (!containerRef.current?.contains(event.target as Node)) {
-                setIsOpen(false);
-            }
-        }
-
-        function handleKeyDown(event: KeyboardEvent) {
-            if (event.key === "Escape") {
-                setIsOpen(false);
-            }
-        }
-
-        document.addEventListener("pointerdown", handlePointerDown);
-        document.addEventListener("keydown", handleKeyDown);
-
-        return () => {
-            document.removeEventListener("pointerdown", handlePointerDown);
-            document.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [isOpen]);
+    const close = useCallback(() => setIsOpen(false), []);
+    useDismiss(containerRef, isOpen, close);
 
     function handleOpen(notification: NotificationResponse) {
         if (!notification.readAtUtc) {

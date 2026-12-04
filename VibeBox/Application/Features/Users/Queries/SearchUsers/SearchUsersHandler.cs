@@ -40,7 +40,9 @@ public sealed class SearchUsersHandler
         return users
             .Select(user => new SearchUsersResponse(
                 user.Id,
-                user.Email))
+                user.Email,
+                user.DisplayName,
+                user.AvatarId))
             .ToList();
     }
 }

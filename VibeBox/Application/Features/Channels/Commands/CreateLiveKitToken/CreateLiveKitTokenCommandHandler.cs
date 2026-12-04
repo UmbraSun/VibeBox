@@ -64,7 +64,7 @@ public sealed class CreateLiveKitTokenCommandHandler
         if (user is null)
             throw new KeyNotFoundException("User was not found.");
 
-        var participantName = user.Email.Split('@')[0];
+        var participantName = user.DisplayName;
 
         var token = _liveKitTokenService.CreateToken(
             channel.Id,

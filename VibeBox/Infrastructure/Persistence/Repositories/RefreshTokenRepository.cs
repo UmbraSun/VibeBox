@@ -33,6 +33,19 @@ public sealed class RefreshTokenRepository : IRefreshTokenRepository
             cancellationToken);
     }
 
+    public async Task<IReadOnlyList<RefreshToken>> GetActiveByUserIdAsync(
+        Guid userId,
+        DateTime utcNow,
+        CancellationToken cancellationToken)
+    {
+        return await _context.RefreshTokens
+            .Where(x =>
+                x.UserId == userId &&
+                x.RevokedAtUtc == null &&
+                x.ExpiresAtUtc > utcNow)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task SaveChangesAsync(
         CancellationToken cancellationToken)
     {

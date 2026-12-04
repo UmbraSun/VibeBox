@@ -60,5 +60,9 @@ public sealed class MessageConfiguration : IEntityTypeConfiguration<Message>
         builder.HasIndex(x => new { x.ConversationId, x.CreatedAtUtc });
 
         builder.HasIndex(x => x.SenderId);
+
+        // Full-text search uses the GIN expression index IX_messages_Content_FullText on
+        // to_tsvector('simple', "Content"), created by the AddMessageSearchIndex migration:
+        // EF cannot model expression indexes, and a stored column would be loaded with every message.
     }
 }

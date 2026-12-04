@@ -1,4 +1,5 @@
 
+import { UserAvatar } from "@/features/profile/components/UserAvatar";
 import { useState } from "react";
 import type { MessageResponse } from "@/api/messagesApi";
 import { formatFileSize } from "@/features/messages/utils/fileValidation";
@@ -58,7 +59,7 @@ export function MessageItem({
                     }
                 >
                     <strong>
-                        {message.replyToMessage?.senderEmail ??
+                        {message.replyToMessage?.senderDisplayName ??
                             "Original message"}
                     </strong>
 
@@ -71,7 +72,12 @@ export function MessageItem({
 
             <div className="channel-chat-message-header">
                 <div className="channel-chat-message-author">
-                    <strong>{message.senderEmail}</strong>
+                    <UserAvatar
+                        displayName={message.senderDisplayName}
+                        avatarId={message.senderAvatarId}
+                        size="small"
+                    />
+                    <strong>{message.senderDisplayName}</strong>
 
                     <button
                         type="button"

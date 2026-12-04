@@ -7,6 +7,7 @@ public sealed record NotificationResponse(
     NotificationType Type,
     Guid ActorId,
     string ActorEmail,
+    string ActorDisplayName,
     Guid? SpaceId,
     string? SpaceName,
     Guid? ChannelId,
