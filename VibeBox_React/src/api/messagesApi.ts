@@ -38,22 +38,35 @@ export interface MessageReplyResponse {
     content: string | null;
 }
 
-export interface SendMessageRequest {
-    content: string;
-    replyToMessageId?: string | null;
-}
-
-interface SendMessageResponse {
-    id: string;
-}
-
 export interface MessageReactionResponse {
     emoji: string;
     count: number;
     reactedByCurrentUser: boolean;
 }
 
+/** Changes of a chat since a cursor (see the server change feed). */
+export interface MessageChangesResponse {
+    cursor: string;
+    messages: MessageResponse[];
+    deletedMessageIds: string[];
+    /** Too many changes to list: reload the chat instead. */
+    hasMore: boolean;
+}
+
 export const messagesApi = {
+    /** Without `since`, returns only the current cursor. */
+    async getChannelMessageChanges(
+        channelId: string,
+        since?: string,
+    ): Promise<MessageChangesResponse> {
+        const response = await apiClient.get<MessageChangesResponse>(
+            `/channels/${channelId}/messages/changes`,
+            { params: { since } },
+        );
+
+        return response.data;
+    },
+
     async getChannelMessages(
         channelId: string,
         limit = 50,
@@ -61,18 +74,6 @@ export const messagesApi = {
         const response = await apiClient.get<MessageResponse[]>(
             `/channels/${channelId}/messages`,
             { params: { limit } },
-        );
-
-        return response.data;
-    },
-
-    async sendMessage(
-        channelId: string,
-        request: SendMessageRequest,
-    ): Promise<SendMessageResponse> {
-        const response = await apiClient.post<SendMessageResponse>(
-            `/channels/${channelId}/messages`,
-            request,
         );
 
         return response.data;
@@ -97,34 +98,6 @@ export const messagesApi = {
     ): Promise<void> {
         await apiClient.delete(
             `/channels/${channelId}/messages/${messageId}`,
-        );
-    },
-
-    uploadAttachments: (
-        channelId: string,
-        files: File[],
-        content?: string,
-        replyToMessageId?: string | null,
-    ) => {
-        const formData = new FormData();
-
-        const trimmedContent = content?.trim();
-
-        if (trimmedContent) {
-            formData.append("content", trimmedContent);
-        }
-
-        if (replyToMessageId) {
-            formData.append("replyToMessageId", replyToMessageId);
-        }
-
-        files.forEach((file) => {
-            formData.append("files", file);
-        });
-
-        return apiClient.post<{ id: string }>(
-            `/channels/${channelId}/messages/attachments`,
-            formData,
         );
     },
 

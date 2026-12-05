@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { ConnectionStatusBadge } from "@/features/realtime/ConnectionStatusBadge";
 import type { MessageResponse } from "@/api/messagesApi";
 import { useAuthStore } from "@/features/auth/store/authStore";
 import { useChannelMessages } from "@/features/messages/hooks/useChannelMessages";
 import { getCurrentUserId } from "@/features/messages/utils/tokenUtils";
 import { ImageLightbox } from "./ImageLightbox";
 import { MessageComposer } from "./MessageComposer";
+import { PendingMessageList } from "@/features/messages/components/PendingMessageList";
 import { MessageList } from "./MessageList";
 
 interface ChannelChatProps {
@@ -29,7 +31,6 @@ export function ChannelChat({
 
     const {
         messages,
-        connectionStatus,
         isLoading,
         isSending,
         error,
@@ -109,15 +110,7 @@ export function ChannelChat({
                     <h2>{channelName}</h2>
                 </div>
 
-                <span className="participant-count">
-                    {connectionStatus === "connected"
-                        ? "Connected"
-                        : connectionStatus === "connecting"
-                            ? "Connecting..."
-                            : connectionStatus === "error"
-                                ? "Connection error"
-                                : "Disconnected"}
-                </span>
+                <ConnectionStatusBadge />
             </div>
 
             {error && (
@@ -149,6 +142,8 @@ export function ChannelChat({
                         void toggleReaction(messageId, emoji);
                     }}
                 />
+
+                <PendingMessageList target={{ kind: "channel", id: channelId }} />
             </div>
 
             <MessageComposer

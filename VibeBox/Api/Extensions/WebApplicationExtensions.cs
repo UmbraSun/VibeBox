@@ -1,4 +1,5 @@
-﻿using Api.Hubs;
+﻿using Api.HealthChecks;
+using Api.Hubs;
 using Infrastructure.Persistence;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +28,12 @@ public static class WebApplicationExtensions
         app.UseAuthorization();
 
         app.MapControllers();
-        app.MapHub<MessageHub>("/hubs/messages");
+        // Stateful reconnect replays messages buffered during a short drop (SCALING.md, D8).
+        app.MapHub<MessageHub>("/hubs/messages", options => options.AllowStatefulReconnects = true);
+
+        // MapHub creates SignalR's connection manager, which closes all connections when the host starts
+        // stopping. Stopping callbacks run in reverse order, so the drain registered after it runs first.
+        app.Lifetime.ApplicationStopping.Register(app.Services.GetRequiredService<ShutdownDrain>().Drain);
 
         app.MapHealthChecks("/health/live", new HealthCheckOptions
         {

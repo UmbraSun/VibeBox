@@ -1,0 +1,39 @@
+# Failover drill only (drill.sh): turns one compose project into a simulated host. "machine" holds the
+# host's address on the drill network; every service shares its network namespace, which is what host
+# networking gives on a real server. Pulling "machine" off the network partitions the whole host.
+services:
+  machine:
+    image: alpine:3
+    command: ["sleep", "infinity"]
+    init: true
+    networks:
+      ha:
+        ipv4_address: ${NODE_ADDRESS}
+
+  etcd:
+    network_mode: service:machine
+  sentinel:
+    network_mode: service:machine
+  redis:
+    network_mode: service:machine
+  postgres:
+    network_mode: service:machine
+    environment:
+      PGBACKREST_REPO1_STORAGE_PORT: "9000"
+      PGBACKREST_REPO1_STORAGE_VERIFY_TLS: "n"
+  backup:
+    network_mode: service:machine
+    environment:
+      PGBACKREST_REPO1_STORAGE_PORT: "9000"
+      PGBACKREST_REPO1_STORAGE_VERIFY_TLS: "n"
+  api-1:
+    network_mode: service:machine
+  api-2:
+    network_mode: service:machine
+  web:
+    network_mode: service:machine
+
+networks:
+  ha:
+    name: vibebox-ha
+    external: true

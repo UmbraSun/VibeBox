@@ -1,6 +1,7 @@
 import {
     messagesApi,
     type EditedMessageResponse,
+    type MessageChangesResponse,
     type MessageResponse,
 } from "@/api/messagesApi";
 import { conversationsApi } from "@/api/conversationsApi";
@@ -17,6 +18,20 @@ export const messageService = {
         }
     },
 
+    getChannelChanges(
+        channelId: string,
+        since?: string,
+    ): Promise<MessageChangesResponse> {
+        return messagesApi.getChannelMessageChanges(channelId, since);
+    },
+
+    getConversationChanges(
+        conversationId: string,
+        since?: string,
+    ): Promise<MessageChangesResponse> {
+        return conversationsApi.getMessageChanges(conversationId, since);
+    },
+
     async getConversationMessages(
         conversationId: string,
         limit = 50,
@@ -27,80 +42,6 @@ export const messageService = {
             limit,
             beforeMessageId,
         );
-    },
-
-    async sendMessage(
-        channelId: string,
-        content: string,
-        replyToMessageId?: string | null,
-    ): Promise<void> {
-        try {
-            await messagesApi.sendMessage(channelId, {
-                content,
-                replyToMessageId,
-            });
-        } catch (error: unknown) {
-            throw new Error(
-                getErrorMessage(error, "Unable to send message."),
-            );
-        }
-    },
-
-    async sendConversationMessage(
-        conversationId: string,
-        content: string,
-        replyToMessageId?: string | null,
-    ): Promise<void> {
-        try {
-            await conversationsApi.sendMessage(conversationId, {
-                content,
-                replyToMessageId,
-            });
-        } catch (error: unknown) {
-            throw new Error(
-                getErrorMessage(error, "Unable to send message."),
-            );
-        }
-    },
-
-    async sendAttachments(
-        channelId: string,
-        files: File[],
-        content?: string,
-        replyToMessageId?: string | null,
-    ): Promise<void> {
-        try {
-            await messagesApi.uploadAttachments(
-                channelId,
-                files,
-                content,
-                replyToMessageId,
-            );
-        } catch (error: unknown) {
-            throw new Error(
-                getErrorMessage(error, "Unable to upload attachments."),
-            );
-        }
-    },
-
-    async sendConversationAttachments(
-        conversationId: string,
-        files: File[],
-        content?: string,
-        replyToMessageId?: string | null,
-    ): Promise<void> {
-        try {
-            await conversationsApi.uploadAttachments(
-                conversationId,
-                files,
-                content,
-                replyToMessageId,
-            );
-        } catch (error: unknown) {
-            throw new Error(
-                getErrorMessage(error, "Unable to upload attachments."),
-            );
-        }
     },
 
     async toggleReaction(

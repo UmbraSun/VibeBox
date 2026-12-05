@@ -1,0 +1,242 @@
+# VibeBox on three hosts (SCALING.md, D10): two full nodes (A and B) and a small witness (C).
+# The same file runs on every host; .env decides the role (COMPOSE_PROFILES=node on A and B, empty on C).
+# Usage and host preparation: docs/DEPLOYMENT.md, "Multi-host deployment".
+#
+#   Every host:  etcd (3 members: survives one lost host and prevents split brain), Redis Sentinel.
+#   Nodes:       PostgreSQL under Patroni (primary + synchronous standby), its backup scheduler,
+#                Redis (master or replica), two API instances, Caddy (client files and reverse proxy).
+#
+# Services use host networking and listen on the host's private address only (NODE_ADDRESS), so peers
+# reach them at fixed addresses and the host firewall applies. Attachments live in managed S3 storage.
+name: vibebox
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-pgbackrest-env: &pgbackrest-env
+  PGBACKREST_REPO1_TYPE: s3
+  PGBACKREST_REPO1_PATH: /pgbackrest
+  PGBACKREST_REPO1_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT}
+  PGBACKREST_REPO1_S3_REGION: ${BACKUP_S3_REGION}
+  PGBACKREST_REPO1_S3_BUCKET: ${BACKUP_S3_BUCKET}
+  PGBACKREST_REPO1_S3_KEY: ${BACKUP_S3_ACCESS_KEY}
+  PGBACKREST_REPO1_S3_KEY_SECRET: ${BACKUP_S3_SECRET_KEY}
+  PGBACKREST_REPO1_S3_URI_STYLE: ${BACKUP_S3_URI_STYLE:-host}
+  PGBACKREST_REPO1_CIPHER_PASS: ${BACKUP_ENCRYPTION_PASSPHRASE}
+  # Patroni's superuser over the Unix socket (peer authentication).
+  PGBACKREST_PG1_USER: postgres
+  PGBACKREST_PG1_DATABASE: postgres
+
+x-redis-env: &redis-env
+  NODE_ADDRESS: ${NODE_ADDRESS}
+  NODE_A_ADDRESS: ${NODE_A_ADDRESS}
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+x-api: &api
+  build:
+    context: ../../VibeBox
+    dockerfile: Api/Dockerfile
+  image: vibebox-api
+  profiles: [node]
+  network_mode: host
+  restart: unless-stopped
+  # No dependency on the local database: a new etcd cluster waits for all three hosts, so waiting here
+  # would block `up` on the first host. Migrations at startup need the primary; until it exists the
+  # instance exits and Docker restarts it.
+  # Drain first (see the single-host compose file), then close hub connections.
+  stop_grace_period: 40s
+  healthcheck:
+    test: ["CMD-SHELL", "curl -fsS -o /dev/null http://$$NODE_ADDRESS:$$API_PORT/health/ready"]
+    interval: 10s
+    timeout: 5s
+    start_period: 30s
+    start_interval: 2s
+    retries: 3
+  logging: *logging
+
+x-api-env: &api-env
+  ASPNETCORE_ENVIRONMENT: Production
+  ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+  ASPNETCORE_HTTP_PORTS: ""
+  NODE_ADDRESS: ${NODE_ADDRESS}
+  Shutdown__DrainDelaySeconds: "5"
+  # Both database nodes; Npgsql connects to whichever is the primary now and moves on a failover.
+  # A short connect timeout (default 15 s) bounds the stall when Npgsql rechecks a node whose host is down.
+  # Connection budget: 4 instances x Maximum Pool Size 40 stays below max_connections (200, patroni.yml).
+  ConnectionStrings__PostgreSQL: Host=${NODE_A_ADDRESS},${NODE_B_ADDRESS};Port=5432;Target Session Attributes=primary;Timeout=5;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};Maximum Pool Size=${API_DB_POOL_SIZE:-40}
+  # The Sentinels name the current Redis master; the client follows it after a failover.
+  ConnectionStrings__Redis: ${NODE_A_ADDRESS}:26379,${NODE_B_ADDRESS}:26379,${WITNESS_ADDRESS}:26379,serviceName=vibebox,password=${REDIS_PASSWORD}
+  Jwt__Issuer: VibeBox
+  Jwt__Audience: VibeBox.Client
+  Jwt__SecretKey: ${JWT_SECRET_KEY}
+  Jwt__AccessTokenLifetimeMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+  Jwt__RefreshTokenLifetimeDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
+  ObjectStorage__ServiceUrl: ${STORAGE_ENDPOINT}
+  ObjectStorage__BucketName: ${STORAGE_BUCKET}
+  ObjectStorage__AccessKey: ${STORAGE_ACCESS_KEY}
+  ObjectStorage__SecretKey: ${STORAGE_SECRET_KEY}
+  ObjectStorage__Region: ${STORAGE_REGION}
+  ObjectStorage__ForcePathStyle: ${STORAGE_PATH_STYLE:-false}
+  LiveKit__Url: ${LIVEKIT_URL}
+  LiveKit__ApiKey: ${LIVEKIT_API_KEY}
+  LiveKit__ApiSecret: ${LIVEKIT_API_SECRET}
+
+services:
+  etcd:
+    image: quay.io/coreos/etcd:v3.6.17
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - etcd
+      - --name=${NODE_NAME}
+      - --data-dir=/var/lib/etcd
+      - --listen-peer-urls=http://${NODE_ADDRESS}:2380
+      - --listen-client-urls=http://${NODE_ADDRESS}:2379,http://127.0.0.1:2379
+      - --advertise-client-urls=http://${NODE_ADDRESS}:2379
+      - --initial-advertise-peer-urls=http://${NODE_ADDRESS}:2380
+      - --initial-cluster=node-a=http://${NODE_A_ADDRESS}:2380,node-b=http://${NODE_B_ADDRESS}:2380,witness=http://${WITNESS_ADDRESS}:2380
+      - --initial-cluster-state=new
+      - --initial-cluster-token=vibebox
+    volumes:
+      - etcd_data:/var/lib/etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    logging: *logging
+
+  sentinel:
+    image: redis:8-alpine
+    network_mode: host
+    restart: unless-stopped
+    user: redis
+    entrypoint: ["/bin/sh", "/sentinel.sh"]
+    environment: *redis-env
+    volumes:
+      - ./redis/sentinel.sh:/sentinel.sh:ro
+      - sentinel_data:/data
+    logging: *logging
+
+  redis:
+    image: redis:8-alpine
+    profiles: [node]
+    network_mode: host
+    restart: unless-stopped
+    user: redis
+    entrypoint: ["/bin/sh", "/redis.sh"]
+    environment: *redis-env
+    volumes:
+      - ./redis/redis.sh:/redis.sh:ro
+      - redis_data:/data
+    logging: *logging
+
+  postgres:
+    build:
+      context: ../postgres
+      target: patroni
+    image: vibebox-patroni
+    profiles: [node]
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - etcd
+    # Patroni stops PostgreSQL with a fast shutdown; if this node is the primary, the standby takes over.
+    stop_grace_period: 60s
+    environment:
+      <<: *pgbackrest-env
+      PATRONI_NAME: ${NODE_NAME}
+      PATRONI_ETCD3_HOSTS: ${NODE_A_ADDRESS}:2379,${NODE_B_ADDRESS}:2379,${WITNESS_ADDRESS}:2379
+      PATRONI_RESTAPI_LISTEN: ${NODE_ADDRESS}:8008
+      PATRONI_RESTAPI_CONNECT_ADDRESS: ${NODE_ADDRESS}:8008
+      PATRONI_RESTAPI_USERNAME: patroni
+      PATRONI_RESTAPI_PASSWORD: ${PATRONI_RESTAPI_PASSWORD}
+      PATRONI_POSTGRESQL_LISTEN: ${NODE_ADDRESS},127.0.0.1:5432
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: ${NODE_ADDRESS}:5432
+      PATRONI_SUPERUSER_USERNAME: postgres
+      PATRONI_SUPERUSER_PASSWORD: ${PATRONI_SUPERUSER_PASSWORD}
+      PATRONI_REPLICATION_USERNAME: replicator
+      PATRONI_REPLICATION_PASSWORD: ${PATRONI_REPLICATION_PASSWORD}
+      # The application role and database, created once when the cluster is bootstrapped.
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+      - postgres_socket:/var/run/postgresql
+    healthcheck:
+      # Running and replicating or serving; /primary would make the standby look unhealthy.
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://$$PATRONI_RESTAPI_CONNECT_ADDRESS/health"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5m
+      retries: 3
+    logging: *logging
+
+  # Backups are taken on whichever node is the primary (run-backup.sh); see the single-host compose file.
+  backup:
+    image: vibebox-patroni
+    profiles: [node]
+    network_mode: host
+    restart: unless-stopped
+    user: root
+    depends_on:
+      - postgres
+    entrypoint: ["/usr/local/bin/backup-scheduler.sh"]
+    environment:
+      <<: *pgbackrest-env
+      BACKUP_FULL_SCHEDULE: ${BACKUP_FULL_SCHEDULE:-30 3 * * 0}
+      BACKUP_DIFF_SCHEDULE: ${BACKUP_DIFF_SCHEDULE:-30 3 * * 1-6}
+    volumes:
+      - postgres_data:/var/lib/postgresql:ro
+      - postgres_socket:/var/run/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "gosu postgres psql -h /var/run/postgresql -U postgres -d postgres -tAc \"select pg_is_in_recovery() or coalesce(last_failed_time < last_archived_time, last_failed_time is null) from pg_stat_archiver\" | grep -q t"]
+      interval: 1m
+      timeout: 10s
+      start_period: 2m
+    logging: *logging
+
+  api-1:
+    <<: *api
+    environment:
+      <<: *api-env
+      API_PORT: "8081"
+      ASPNETCORE_URLS: http://${NODE_ADDRESS}:8081
+
+  api-2:
+    <<: *api
+    environment:
+      <<: *api-env
+      API_PORT: "8082"
+      ASPNETCORE_URLS: http://${NODE_ADDRESS}:8082
+
+  web:
+    build:
+      context: ../../VibeBox_React
+    image: vibebox-web
+    profiles: [node]
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      NODE_ADDRESS: ${NODE_ADDRESS}
+      NODE_A_ADDRESS: ${NODE_A_ADDRESS}
+      NODE_B_ADDRESS: ${NODE_B_ADDRESS}
+      LB_COOKIE_SECRET: ${LB_COOKIE_SECRET}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    logging: *logging
+
+volumes:
+  etcd_data:
+  sentinel_data:
+  redis_data:
+  postgres_data:
+  postgres_socket:
+  caddy_data:
+  caddy_config:

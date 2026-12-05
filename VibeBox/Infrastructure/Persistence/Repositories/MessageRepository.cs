@@ -87,6 +87,18 @@ public sealed class MessageRepository : IMessageRepository
                 cancellationToken);
     }
 
+    public Task<Message?> GetBySenderAndClientMessageIdAsync(
+        Guid senderId,
+        Guid clientMessageId,
+        CancellationToken cancellationToken)
+    {
+        return _context.Messages
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                message => message.SenderId == senderId && message.ClientMessageId == clientMessageId,
+                cancellationToken);
+    }
+
     public async Task<Message?> GetByIdAsync(
         Guid messageId,
         CancellationToken cancellationToken)
@@ -96,6 +108,26 @@ public sealed class MessageRepository : IMessageRepository
             .FirstOrDefaultAsync(
                 message => message.Id == messageId,
                 cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Message>> GetByIdsWithDetailsAsync(
+        IReadOnlyCollection<Guid> messageIds,
+        CancellationToken cancellationToken)
+    {
+        if (messageIds.Count == 0)
+            return [];
+
+        return await _context.Messages
+            .AsNoTracking()
+            .Where(message => messageIds.Contains(message.Id))
+            .Include(message => message.Sender)
+            .Include(message => message.Attachments)
+            .Include(message => message.ReplyToMessage)
+                .ThenInclude(reply => reply!.Sender)
+            .OrderBy(message => message.CreatedAtUtc)
+            .ThenBy(message => message.Id)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<Message?> GetByIdWithDetailsAsync(

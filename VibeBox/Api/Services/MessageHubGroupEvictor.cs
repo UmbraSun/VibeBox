@@ -1,6 +1,5 @@
 using Api.Hubs;
 using Application.Common.Interfaces;
-using Microsoft.AspNetCore.SignalR;
 
 namespace Api.Services;
 
@@ -10,17 +9,14 @@ namespace Api.Services;
 /// </summary>
 public sealed class MessageHubGroupEvictor
 {
-    private readonly IHubContext<MessageHub> _messageHub;
-    private readonly HubConnectionRegistry _connectionRegistry;
+    private readonly HubGroupEvictionBus _evictionBus;
     private readonly ISpaceRepository _spaceRepository;
 
     public MessageHubGroupEvictor(
-        IHubContext<MessageHub> messageHub,
-        HubConnectionRegistry connectionRegistry,
+        HubGroupEvictionBus evictionBus,
         ISpaceRepository spaceRepository)
     {
-        _messageHub = messageHub;
-        _connectionRegistry = connectionRegistry;
+        _evictionBus = evictionBus;
         _spaceRepository = spaceRepository;
     }
 
@@ -29,18 +25,13 @@ public sealed class MessageHubGroupEvictor
         Guid spaceId,
         CancellationToken cancellationToken)
     {
-        var connectionIds = _connectionRegistry.GetConnectionIds(userId);
-
-        if (connectionIds.Count == 0)
-            return;
-
         var channels = await _spaceRepository.GetChannelsAsync(
             spaceId,
             cancellationToken);
 
-        await RemoveFromGroupsAsync(
-            connectionIds,
-            channels.Select(channel => MessageHub.GetChannelGroupName(channel.Id)),
+        await _evictionBus.EvictAsync(
+            userId,
+            channels.Select(channel => MessageHub.GetChannelGroupName(channel.Id)).ToArray(),
             cancellationToken);
     }
 
@@ -49,26 +40,9 @@ public sealed class MessageHubGroupEvictor
         Guid conversationId,
         CancellationToken cancellationToken)
     {
-        return RemoveFromGroupsAsync(
-            _connectionRegistry.GetConnectionIds(userId),
+        return _evictionBus.EvictAsync(
+            userId,
             [MessageHub.GetConversationGroupName(conversationId)],
             cancellationToken);
-    }
-
-    private async Task RemoveFromGroupsAsync(
-        IReadOnlyCollection<string> connectionIds,
-        IEnumerable<string> groupNames,
-        CancellationToken cancellationToken)
-    {
-        foreach (var groupName in groupNames)
-        {
-            foreach (var connectionId in connectionIds)
-            {
-                await _messageHub.Groups.RemoveFromGroupAsync(
-                    connectionId,
-                    groupName,
-                    cancellationToken);
-            }
-        }
     }
 }

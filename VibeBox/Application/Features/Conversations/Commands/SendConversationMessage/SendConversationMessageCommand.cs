@@ -6,4 +6,5 @@ namespace Application.Features.Conversations.Commands.SendConversationMessage;
 public sealed record SendConversationMessageCommand(
     Guid ConversationId,
     string Content,
-    Guid? ReplyToMessageId = null) : IRequest<MessageResponse>;
+    Guid? ReplyToMessageId = null,
+    Guid? ClientMessageId = null) : IRequest<MessageResponse>;

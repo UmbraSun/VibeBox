@@ -71,11 +71,12 @@ public sealed class SignalRRealtimeEventPublisher : IRealtimeEventPublisher
         string emoji,
         Guid userId,
         bool added,
+        int count,
         CancellationToken cancellationToken)
     {
         object payload = location.ConversationId is { } conversationId
-            ? new { MessageId = messageId, ConversationId = conversationId, Emoji = emoji, UserId = userId, Added = added }
-            : new { MessageId = messageId, location.ChannelId, Emoji = emoji, UserId = userId, Added = added };
+            ? new { MessageId = messageId, ConversationId = conversationId, Emoji = emoji, UserId = userId, Added = added, Count = count }
+            : new { MessageId = messageId, location.ChannelId, Emoji = emoji, UserId = userId, Added = added, Count = count };
 
         // Reactions do not change the conversation list, so members' lists are not refreshed.
         return SendAsync([GetLocationGroupName(location)], "MessageReactionChanged", payload, cancellationToken);

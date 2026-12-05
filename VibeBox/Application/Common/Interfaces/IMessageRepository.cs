@@ -52,6 +52,11 @@ public interface IMessageRepository
         Guid messageId,
         CancellationToken cancellationToken);
 
+    /// <summary>Gets read-only messages with the same details as <see cref="GetByIdWithDetailsAsync"/>, oldest first.</summary>
+    Task<IReadOnlyList<Message>> GetByIdsWithDetailsAsync(
+        IReadOnlyCollection<Guid> messageIds,
+        CancellationToken cancellationToken);
+
     /// <summary>
     /// Gets a read-only message with its sender, attachments and reply target, ready to be mapped to a response.
     /// </summary>
@@ -78,4 +83,10 @@ public interface IMessageRepository
     /// </summary>
     /// <param name="message">The message to remove.</param>
     void Remove(Message message);
+
+    /// <summary>Finds the message a sender created with the given client message id, without details.</summary>
+    Task<Message?> GetBySenderAndClientMessageIdAsync(
+        Guid senderId,
+        Guid clientMessageId,
+        CancellationToken cancellationToken);
 }

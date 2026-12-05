@@ -19,7 +19,16 @@ type RetriableRequest = InternalAxiosRequestConfig & {
 
 let refreshPromise: Promise<string> | null = null;
 
-function refreshAccessToken(): Promise<string> {
+/** Only a definite rejection of the refresh token signs the user out; a network failure does not. */
+function isRefreshRejected(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+
+  const status = error.response?.status;
+  return status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429;
+}
+
+/** Exchanges the refresh token for new tokens; concurrent callers share one request. */
+export function refreshAccessToken(): Promise<string> {
   const { refreshToken, setTokens, clearTokens } =
     useAuthStore.getState();
 
@@ -44,7 +53,7 @@ function refreshAccessToken(): Promise<string> {
         return data.accessToken;
       })
       .catch((error: unknown) => {
-        clearTokens();
+        if (isRefreshRejected(error)) clearTokens();
         throw error;
       })
       .finally(() => {

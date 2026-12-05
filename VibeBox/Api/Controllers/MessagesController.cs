@@ -7,6 +7,7 @@ using Application.Features.Messages.Commands.SendMessage;
 using Application.Features.Messages.Commands.ToggleMessageReaction;
 using Application.Features.Messages.Commands.UploadMessageAttachment;
 using Application.Features.Messages.Queries.GetChannelMessages;
+using Application.Features.Messages.Queries.GetMessageChanges;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -52,10 +53,29 @@ public sealed class MessagesController : ControllerBase
             new SendMessageCommand(
                 channelId,
                 request.Content,
-                request.ReplyToMessageId),
+                request.ReplyToMessageId,
+                request.ClientMessageId),
             cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new { message.Id });
+    }
+
+    /// <summary>
+    /// Changes since a cursor (created, edited, reactions changed, deleted), used to catch up after a reconnect.
+    /// Without <c>since</c>, returns only a cursor to start from; take it before loading the history.
+    /// </summary>
+    [HttpGet("changes")]
+    [ProducesResponseType(typeof(MessageChangesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MessageChangesResponse>> GetChanges(
+        Guid channelId,
+        [FromQuery] string? since,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _sender.Send(
+            new GetMessageChangesQuery(MessageLocation.Channel(channelId), since),
+            cancellationToken));
     }
 
     /// <summary>
@@ -104,6 +124,7 @@ public sealed class MessagesController : ControllerBase
         [FromForm] List<IFormFile> files,
         [FromForm] string? content,
         [FromForm] Guid? replyToMessageId,
+        [FromForm] Guid? clientMessageId,
         CancellationToken cancellationToken)
     {
         var uploads = new List<UploadMessageAttachmentFile>(files.Count);
@@ -129,7 +150,8 @@ public sealed class MessagesController : ControllerBase
                     null,
                     content,
                     replyToMessageId,
-                    uploads),
+                    uploads,
+                    clientMessageId),
                 cancellationToken);
 
             return StatusCode(StatusCodes.Status201Created, new { message.Id });

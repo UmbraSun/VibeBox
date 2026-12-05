@@ -1,108 +1,92 @@
-﻿using Application.Common.Interfaces;
-using Domain.Enums;
+using Application.Common.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 
 namespace Api.Hubs;
 
+/// <summary>
+/// Realtime events for messages and conversations. A client keeps one connection per tab and states
+/// everything it wants to receive in one <see cref="Subscribe"/> call, repeated after each reconnect.
+/// Each connection is also in its user's group for user-level events.
+/// </summary>
 [Authorize]
 public sealed class MessageHub : Hub
 {
+    /// <summary>Limits connections per user (tabs and devices), so one account cannot exhaust the server.</summary>
+    public const int MaxConnectionsPerUser = 20;
+
+    /// <summary>Upper bound for one subscription call; a client with more chats subscribes to the open ones.</summary>
+    public const int MaxSubscriptionIds = 500;
+
     private readonly ISpaceRepository _spaceRepository;
     private readonly IConversationRepository _conversationRepository;
     private readonly HubConnectionRegistry _connectionRegistry;
+    private readonly ILogger<MessageHub> _logger;
 
     public MessageHub(
         ISpaceRepository spaceRepository,
         IConversationRepository conversationRepository,
-        HubConnectionRegistry connectionRegistry)
+        HubConnectionRegistry connectionRegistry,
+        ILogger<MessageHub> logger)
     {
         _spaceRepository = spaceRepository;
         _conversationRepository = conversationRepository;
         _connectionRegistry = connectionRegistry;
+        _logger = logger;
     }
 
-    public async Task JoinChannel(Guid channelId)
+    /// <summary>
+    /// Joins the groups of the given channels and conversations the user may access; returns the ids that
+    /// were refused (not found, no longer a member, or not a text channel), so the client can stop asking.
+    /// </summary>
+    public async Task<SubscriptionResult> Subscribe(Guid[] channelIds, Guid[] conversationIds)
     {
+        if (channelIds.Length + conversationIds.Length > MaxSubscriptionIds)
+            throw new HubException($"At most {MaxSubscriptionIds} channels and conversations can be subscribed at once.");
+
         var userId = GetUserId();
+        var cancellationToken = Context.ConnectionAborted;
 
-        var channel = await _spaceRepository.GetChannelByIdAsync(
-            channelId,
-            Context.ConnectionAborted);
+        var allowedChannels = channelIds.Length == 0
+            ? []
+            : await _spaceRepository.GetAccessibleTextChannelIdsAsync(userId, channelIds, cancellationToken);
 
-        if (channel is null)
-            throw new HubException("Channel was not found.");
+        var allowedConversations = conversationIds.Length == 0
+            ? []
+            : await _conversationRepository.GetMemberConversationIdsAsync(userId, conversationIds, cancellationToken);
 
-        if (channel.Type != ChannelType.Text)
-            throw new HubException("Only text channels support messaging.");
+        foreach (var channelId in allowedChannels)
+            await Groups.AddToGroupAsync(Context.ConnectionId, GetChannelGroupName(channelId), cancellationToken);
 
-        var member = await _spaceRepository.GetMemberAsync(
-            channel.SpaceId,
-            userId,
-            Context.ConnectionAborted);
+        foreach (var conversationId in allowedConversations)
+            await Groups.AddToGroupAsync(Context.ConnectionId, GetConversationGroupName(conversationId), cancellationToken);
 
-        if (member is null)
-            throw new HubException("You are not a member of this space.");
-
-        await Groups.AddToGroupAsync(
-            Context.ConnectionId,
-            GetChannelGroupName(channelId),
-            Context.ConnectionAborted);
+        return new SubscriptionResult(
+            channelIds.Except(allowedChannels).ToArray(),
+            conversationIds.Except(allowedConversations).ToArray());
     }
 
-    public async Task LeaveChannel(Guid channelId)
+    public async Task Unsubscribe(Guid[] channelIds, Guid[] conversationIds)
     {
-        await Groups.RemoveFromGroupAsync(
-            Context.ConnectionId,
-            GetChannelGroupName(channelId),
-            Context.ConnectionAborted);
-    }
+        var cancellationToken = Context.ConnectionAborted;
 
-    public async Task JoinConversation(Guid conversationId)
-    {
-        var userId = GetUserId();
+        foreach (var channelId in channelIds)
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetChannelGroupName(channelId), cancellationToken);
 
-        var conversation = await _conversationRepository.GetByIdForMemberAsync(
-            conversationId,
-            userId,
-            Context.ConnectionAborted);
-
-        if (conversation is null)
-            throw new HubException("Conversation was not found.");
-
-        await Groups.AddToGroupAsync(
-            Context.ConnectionId,
-            GetConversationGroupName(conversationId),
-            Context.ConnectionAborted);
-    }
-
-    public async Task LeaveConversation(Guid conversationId)
-    {
-        await Groups.RemoveFromGroupAsync(
-            Context.ConnectionId,
-            GetConversationGroupName(conversationId),
-            Context.ConnectionAborted);
-    }
-
-    public static string GetChannelGroupName(Guid channelId)
-        => $"channel:{channelId}";
-
-    public static string GetConversationGroupName(Guid conversationId)
-        => $"conversation:{conversationId}";
-
-    private Guid GetUserId()
-    {
-        var userId = Context.UserIdentifier;
-
-        if (Guid.TryParse(userId, out var parsedUserId))
-            return parsedUserId;
-
-        throw new HubException("Authenticated user ID is unavailable.");
+        foreach (var conversationId in conversationIds)
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, GetConversationGroupName(conversationId), cancellationToken);
     }
 
     public override async Task OnConnectedAsync()
     {
         var userId = GetUserId();
+
+        if (_connectionRegistry.GetConnectionIds(userId).Count >= MaxConnectionsPerUser)
+        {
+            _logger.LogWarning("User {UserId} exceeded {Limit} hub connections; connection refused.", userId, MaxConnectionsPerUser);
+            Context.Abort();
+            return;
+        }
 
         _connectionRegistry.Add(userId, Context.ConnectionId);
 
@@ -121,6 +105,24 @@ public sealed class MessageHub : Hub
         await base.OnDisconnectedAsync(exception);
     }
 
+    public static string GetChannelGroupName(Guid channelId)
+        => $"channel:{channelId}";
+
+    public static string GetConversationGroupName(Guid conversationId)
+        => $"conversation:{conversationId}";
+
     public static string GetUserGroupName(Guid userId)
         => $"user:{userId}";
+
+    private Guid GetUserId()
+    {
+        if (Guid.TryParse(Context.UserIdentifier, out var userId))
+            return userId;
+
+        throw new HubException("Authenticated user ID is unavailable.");
+    }
 }
+
+public sealed record SubscriptionResult(
+    Guid[] RejectedChannelIds,
+    Guid[] RejectedConversationIds);

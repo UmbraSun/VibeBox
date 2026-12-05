@@ -142,17 +142,9 @@ export function useNotifications(isPanelOpen: boolean) {
         refresh();
     }, [refresh]);
 
-    const handleStatusChange = useCallback(() => {}, []);
-
-    const handleHubError = useCallback((message: string) => {
-        setError(message);
-    }, []);
-
     useMessageHub({
         onNotificationsChanged: refresh,
         onConnected: handleConnected,
-        onStatusChange: handleStatusChange,
-        onError: handleHubError,
     });
 
     return {

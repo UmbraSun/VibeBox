@@ -13,6 +13,10 @@ COPY . .
 RUN dotnet publish Api/Api.csproj -c Release -o /app --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
+# curl serves the container health check (deploy/docker-compose.yml), which gates rolling deploys.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
 USER $APP_UID

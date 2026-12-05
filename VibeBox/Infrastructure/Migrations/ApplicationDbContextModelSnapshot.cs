@@ -119,6 +119,9 @@ namespace Infrastructure.Migrations
                     b.Property<Guid?>("ChannelId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ClientMessageId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Content")
                         .HasMaxLength(4000)
                         .HasColumnType("character varying(4000)");
@@ -148,9 +151,14 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("ConversationId", "CreatedAtUtc");
 
+                    b.HasIndex("SenderId", "ClientMessageId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_messages_SenderId_ClientMessageId")
+                        .HasFilter("\"ClientMessageId\" IS NOT NULL");
+
                     b.ToTable("messages", null, t =>
                         {
-                            t.HasCheckConstraint("CK_messages_ChannelOrConversation", "(\"ChannelId\" IS NOT NULL AND \"ConversationId\" IS NULL)\nOR\n(\"ChannelId\" IS NULL AND \"ConversationId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_messages_ChannelOrConversation", "(\"ChannelId\" IS NOT NULL AND \"ConversationId\" IS NULL)\r\nOR\r\n(\"ChannelId\" IS NULL AND \"ConversationId\" IS NOT NULL)");
                         });
                 });
 

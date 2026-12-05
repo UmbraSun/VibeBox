@@ -12,6 +12,9 @@ public sealed class Message
 
     public Guid? ReplyToMessageId { get; private set; }
 
+    /// <summary>Id the sender's client chose for this message; unique per sender, so a retried send is stored once.</summary>
+    public Guid? ClientMessageId { get; private set; }
+
     public string? Content { get; private set; }
 
     public DateTime CreatedAtUtc { get; private set; }
@@ -44,7 +47,8 @@ public sealed class Message
         Guid senderId,
         string? content,
         DateTime createdAtUtc,
-        Guid? replyToMessageId = null)
+        Guid? replyToMessageId = null,
+        Guid? clientMessageId = null)
     {
         Id = id;
         ChannelId = channelId;
@@ -52,6 +56,7 @@ public sealed class Message
         Content = content;
         CreatedAtUtc = createdAtUtc;
         ReplyToMessageId = replyToMessageId;
+        ClientMessageId = clientMessageId;
     }
 
     // Creates a message for a direct or group conversation.
@@ -61,7 +66,8 @@ public sealed class Message
         Guid senderId,
         string? content,
         DateTime createdAtUtc,
-        Guid? replyToMessageId = null)
+        Guid? replyToMessageId = null,
+        Guid? clientMessageId = null)
     {
         return new Message
         {
@@ -70,7 +76,8 @@ public sealed class Message
             SenderId = senderId,
             Content = content,
             CreatedAtUtc = createdAtUtc,
-            ReplyToMessageId = replyToMessageId
+            ReplyToMessageId = replyToMessageId,
+            ClientMessageId = clientMessageId
         };
     }
 

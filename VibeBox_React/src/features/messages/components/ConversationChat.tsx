@@ -13,7 +13,9 @@ import { getCurrentUserId } from "@/features/messages/utils/tokenUtils";
 import { GroupConversationPanel } from "@/features/conversations/components/GroupConversationPanel";
 import { ImageLightbox } from "./ImageLightbox";
 import { MessageComposer } from "./MessageComposer";
+import { PendingMessageList } from "@/features/messages/components/PendingMessageList";
 import { MessageList } from "./MessageList";
+import { ConnectionStatusBadge } from "@/features/realtime/ConnectionStatusBadge";
 import type { MessageResponse } from "@/api/messagesApi";
 
 interface ConversationChatProps {
@@ -64,7 +66,6 @@ export function ConversationChat({
 
     const {
         messages,
-        connectionStatus,
         isLoading,
         isLoadingOlder,
         hasMoreMessages,
@@ -357,15 +358,7 @@ export function ConversationChat({
                 </div>
 
                 <div className="conversation-chat-actions">
-                    <span className="participant-count">
-                        {connectionStatus === "connected"
-                            ? "Connected"
-                            : connectionStatus === "connecting"
-                                ? "Connecting..."
-                                : connectionStatus === "error"
-                                    ? "Connection error"
-                                    : "Disconnected"}
-                    </span>
+                    <ConnectionStatusBadge />
 
                     {isGroup && (
                         <button
@@ -418,6 +411,8 @@ export function ConversationChat({
                         void toggleReaction(messageId, emoji);
                     }}
                 />
+
+                <PendingMessageList target={{ kind: "conversation", id: conversationId }} />
             </div>
 
             <MessageComposer

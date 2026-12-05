@@ -1,0 +1,65 @@
+# Failover drill only (drill.sh): the private network between the simulated hosts, a load balancer,
+# and two S3 stand-ins: "s3" for attachments (the managed storage) and "offsite" (TLS, as pgBackRest
+# requires) for database backups. Never use this file in production.
+name: vibebox-ha-infra
+
+networks:
+  ha:
+    name: vibebox-ha
+    ipam:
+      config:
+        - subnet: 172.31.250.0/24
+
+services:
+  s3:
+    image: rustfs/rustfs:latest
+    networks: [ha]
+    environment:
+      RUSTFS_ACCESS_KEY: ${STORAGE_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${STORAGE_SECRET_KEY}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+
+  offsite:
+    image: rustfs/rustfs:latest
+    networks: [ha]
+    environment:
+      RUSTFS_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${BACKUP_S3_SECRET_KEY}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_TLS_PATH: /certs
+    volumes:
+      - ./.work/certs:/certs:ro
+
+  buckets:
+    image: amazon/aws-cli:latest
+    networks: [ha]
+    depends_on: [s3, offsite]
+    environment:
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        make() {
+          for attempt in $$(seq 1 30); do
+            AWS_ACCESS_KEY_ID=$$1 AWS_SECRET_ACCESS_KEY=$$2 aws --endpoint-url $$3 --no-verify-ssl s3api create-bucket --bucket $$4 >/dev/null 2>&1 ||
+            AWS_ACCESS_KEY_ID=$$1 AWS_SECRET_ACCESS_KEY=$$2 aws --endpoint-url $$3 --no-verify-ssl s3api head-bucket --bucket $$4 >/dev/null 2>&1 && return 0
+            sleep 2
+          done
+          return 1
+        }
+        make "${STORAGE_ACCESS_KEY}" "${STORAGE_SECRET_KEY}" http://s3:9000 "${STORAGE_BUCKET}" &&
+        make "${BACKUP_S3_ACCESS_KEY}" "${BACKUP_S3_SECRET_KEY}" https://offsite:9000 "${BACKUP_S3_BUCKET}"
+
+  # Stands in for the provider's load balancer (TLS termination is left out).
+  lb:
+    image: caddy:2-alpine
+    networks: [ha]
+    ports:
+      - "127.0.0.1:8088:80"
+    environment:
+      NODE_A_ADDRESS: ${NODE_A_ADDRESS}
+      NODE_B_ADDRESS: ${NODE_B_ADDRESS}
+    volumes:
+      - ./lb.Caddyfile:/etc/caddy/Caddyfile:ro

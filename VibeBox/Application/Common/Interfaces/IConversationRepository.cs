@@ -45,6 +45,12 @@ public interface IConversationRepository
     /// <param name="userId">The unique identifier of the user.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
+    /// <summary>Returns those of the given conversations the user is a member of.</summary>
+    Task<IReadOnlyList<Guid>> GetMemberConversationIdsAsync(
+        Guid userId,
+        IReadOnlyCollection<Guid> conversationIds,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<Conversation>> GetByUserIdAsync(
         Guid userId,
         CancellationToken cancellationToken);

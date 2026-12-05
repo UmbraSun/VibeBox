@@ -1,5 +1,6 @@
 ﻿using Application.Common.Interfaces;
 using Domain.Entities;
+using Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Infrastructure.Persistence.Repositories;
@@ -96,6 +97,22 @@ public sealed class SpaceRepository : ISpaceRepository
             .AsNoTracking()
             .Where(channel => channel.SpaceId == spaceId)
             .OrderBy(channel => channel.CreatedAtUtc)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetAccessibleTextChannelIdsAsync(
+        Guid userId,
+        IReadOnlyCollection<Guid> channelIds,
+        CancellationToken cancellationToken)
+    {
+        return await _context.Channels
+            .AsNoTracking()
+            .Where(channel =>
+                channelIds.Contains(channel.Id) &&
+                channel.Type == ChannelType.Text &&
+                _context.SpaceMembers.Any(member =>
+                    member.SpaceId == channel.SpaceId && member.UserId == userId))
+            .Select(channel => channel.Id)
             .ToListAsync(cancellationToken);
     }
 

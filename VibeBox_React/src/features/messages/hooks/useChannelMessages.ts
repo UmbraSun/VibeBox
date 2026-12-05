@@ -1,107 +1,59 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { MessageResponse } from "@/api/messagesApi";
 import { messageService } from "@/features/messages/services/messageService";
 import { useMessageHub } from "./useMessageHub";
+import { useMessageSync } from "./useMessageSync";
+import { useOutboxSend } from "@/features/messages/outbox/useOutboxSend";
+import type { MessageTarget } from "@/features/messages/outbox/types";
 import { useAuthStore } from "@/features/auth/store/authStore";
 import { getCurrentUserId } from "@/features/messages/utils/tokenUtils";
 import { applyReactionChange } from "@/features/messages/utils/reactionUtils";
 import type {
     MessageReactionChangedEvent,
     MessageUpdatedEvent,
-} from "./useMessageHub";
+} from "@/features/realtime/hubEvents";
 import { getErrorMessage } from "@/utils/getErrorMessage";
 import {
+    applyMessageChanges,
     applyMessageEdit,
     mergeMessages,
     removeMessage,
 } from "@/features/messages/utils/messageStateUtils";
 
-type ConnectionStatus =
-    | "disconnected"
-    | "connecting"
-    | "connected"
-    | "error";
-
 export function useChannelMessages(channelId: string) {
     const accessToken = useAuthStore((state) => state.accessToken);
     const currentUserId = getCurrentUserId(accessToken);
     const [messages, setMessages] = useState<MessageResponse[]>([]);
-    const [connectionStatus, setConnectionStatus] =
-        useState<ConnectionStatus>("disconnected");
     const [isLoading, setIsLoading] = useState(true);
-    const [isSending, setIsSending] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const loadMessages = useCallback(async () => {
-        try {
-            const result = await messageService.getMessages(channelId);
+    const { reload, catchUp, noteEvent } = useMessageSync({
+        chatKey: channelId,
+        fetchChanges: (since) => messageService.getChannelChanges(channelId, since),
+        loadLatest: () => messageService.getMessages(channelId),
+        onLoaded: (result) => {
             setMessages(result);
             setError(null);
-        } catch (requestError: unknown) {
-            setError(
-                getErrorMessage(requestError, "Unable to load messages."),
-            );
-        } finally {
             setIsLoading(false);
-        }
-    }, [channelId]);
-
-    const sendMessage = useCallback(
-        async (
-            content: string,
-            replyToMessageId?: string | null,
-        ) => {
-            const normalizedContent = content.trim();
-
-            if (!normalizedContent || isSending) return;
-
-            setIsSending(true);
-            setError(null);
-
-            try {
-                await messageService.sendMessage(
-                    channelId,
-                    normalizedContent,
-                    replyToMessageId,
-                );
-                await loadMessages();
-            } catch (requestError: unknown) {
-                setError(getErrorMessage(requestError, "Unable to send message."));
-                throw requestError;
-            } finally {
-                setIsSending(false);
-            }
         },
-        [channelId, isSending, loadMessages],
+        onChanges: (changes) => {
+            setMessages((current) => applyMessageChanges(current, changes));
+            setError(null);
+        },
+        onError: (requestError) => {
+            setError(getErrorMessage(requestError, "Unable to load messages."));
+            setIsLoading(false);
+        },
+    });
+
+    const outboxTarget = useMemo<MessageTarget>(
+        () => ({ kind: "channel", id: channelId }),
+        [channelId],
     );
 
-    const sendAttachments = useCallback(
-        async (
-            files: File[],
-            content?: string,
-            replyToMessageId?: string | null,
-        ) => {
-            if (isSending || files.length === 0) return;
-
-            setIsSending(true);
-            setError(null);
-
-            try {
-                await messageService.sendAttachments(
-                    channelId,
-                    files,
-                    content,
-                    replyToMessageId,
-                );
-                await loadMessages();
-            } catch (requestError: unknown) {
-                setError(getErrorMessage(requestError, "Unable to upload attachments."));
-                throw requestError;
-            } finally {
-                setIsSending(false);
-            }
-        },
-        [channelId, isSending, loadMessages],
+    const { sendMessage, sendAttachments, isSending } = useOutboxSend(
+        outboxTarget,
+        catchUp,
     );
 
     const deleteMessage = useCallback(
@@ -153,67 +105,55 @@ export function useChannelMessages(channelId: string) {
                     emoji,
                 );
 
-                await loadMessages();
+                await catchUp();
             } catch (requestError: unknown) {
                 setError(
                     getErrorMessage(requestError, "Unable to toggle reaction."),
                 );
             }
         },
-        [channelId, loadMessages],
+        [channelId, catchUp],
     );
 
     const handleMessageReactionChanged = useCallback(
         (event: MessageReactionChangedEvent) => {
-            if (currentUserId && event.userId === currentUserId) {
-                return;
-            }
-
+            noteEvent();
             setMessages((current) =>
                 applyReactionChange(current, event, currentUserId),
             );
         },
-        [currentUserId],
+        [noteEvent, currentUserId],
     );
 
     const handleMessageCreated = useCallback(
         (message?: MessageResponse) => {
+            noteEvent();
             if (message) {
                 setMessages((current) => mergeMessages(current, [message]));
                 return;
             }
 
-            void loadMessages();
+            void catchUp();
         },
-        [loadMessages],
+        [catchUp, noteEvent],
     );
 
     const handleMessageDeleted = useCallback((messageId: string) => {
+        noteEvent();
         setMessages((current) => removeMessage(current, messageId));
-    }, []);
+    }, [noteEvent]);
 
     const handleMessageUpdated = useCallback((event: MessageUpdatedEvent) => {
+        noteEvent();
         setMessages((current) => applyMessageEdit(current, event));
-    }, []);
-
-    const handleConnected = useCallback(() => {
-        void loadMessages();
-    }, [loadMessages]);
-
-    const handleStatusChange = useCallback((status: ConnectionStatus) => {
-        setConnectionStatus(status);
-    }, []);
-
-    const handleHubError = useCallback((message: string) => {
-        setError(message);
-        setIsLoading(false);
-    }, []);
+    }, [noteEvent]);
 
     useEffect(() => {
         setMessages([]);
         setIsLoading(true);
         setError(null);
-    }, [channelId]);
+        void reload();
+    }, [channelId, reload]);
 
     useMessageHub({
         channelId,
@@ -221,14 +161,11 @@ export function useChannelMessages(channelId: string) {
         onMessageDeleted: handleMessageDeleted,
         onMessageUpdated: handleMessageUpdated,
         onMessageReactionChanged: handleMessageReactionChanged,
-        onConnected: handleConnected,
-        onStatusChange: handleStatusChange,
-        onError: handleHubError,
+        onConnected: catchUp,
     });
 
     return {
         messages,
-        connectionStatus,
         isLoading,
         isSending,
         error,
@@ -237,6 +174,6 @@ export function useChannelMessages(channelId: string) {
         editMessage,
         deleteMessage,
         toggleReaction,
-        reloadMessages: loadMessages,
+        reloadMessages: reload,
     };
 }

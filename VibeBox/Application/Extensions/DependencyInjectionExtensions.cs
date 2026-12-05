@@ -26,6 +26,7 @@ public static class DependencyInjectionExtensions
         services.AddValidatorsFromAssembly(assembly);
 
         services.AddScoped<OwnMessageAccessor>();
+        services.AddScoped<MessageSendDeduplicator>();
         services.AddScoped<MessageNotificationFactory>();
         services.AddScoped<AuthTokenIssuer>();
         services.AddScoped<SpaceAccessGuard>();

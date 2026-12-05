@@ -1,0 +1,56 @@
+# Restore drill only (see drill/drill.sh): replaces the off-host storage with a second RustFS over TLS
+# with a self-signed certificate. Never use this file in production.
+services:
+  offsite:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: ${BACKUP_S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${BACKUP_S3_SECRET_KEY}
+      RUSTFS_VOLUMES: /data
+      RUSTFS_CONSOLE_ENABLE: "false"
+      RUSTFS_TLS_PATH: /certs
+    volumes:
+      - ./drill/certs:/certs:ro
+      - offsite_data:/data
+
+  offsite-init:
+    image: amazon/aws-cli:latest
+    depends_on:
+      - offsite
+    environment:
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY}
+      AWS_DEFAULT_REGION: us-east-1
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for attempt in $$(seq 1 30); do
+          aws --endpoint-url https://offsite:9000 --no-verify-ssl s3api create-bucket --bucket "${BACKUP_S3_BUCKET}" >/dev/null 2>&1 ||
+          aws --endpoint-url https://offsite:9000 --no-verify-ssl s3api head-bucket --bucket "${BACKUP_S3_BUCKET}" >/dev/null 2>&1 && exit 0
+          sleep 2
+        done
+        exit 1
+
+  postgres:
+    depends_on:
+      offsite-init:
+        condition: service_completed_successfully
+    environment:
+      PGBACKREST_REPO1_STORAGE_PORT: "9000"
+      PGBACKREST_REPO1_STORAGE_VERIFY_TLS: "n"
+
+  backup:
+    environment:
+      PGBACKREST_REPO1_STORAGE_PORT: "9000"
+      PGBACKREST_REPO1_STORAGE_VERIFY_TLS: "n"
+
+  storage-mirror:
+    depends_on:
+      offsite-init:
+        condition: service_completed_successfully
+    environment:
+      RCLONE_CONFIG_OFFSITE_ENDPOINT: https://offsite:9000
+      RCLONE_NO_CHECK_CERTIFICATE: "true"
+
+volumes:
+  offsite_data:
