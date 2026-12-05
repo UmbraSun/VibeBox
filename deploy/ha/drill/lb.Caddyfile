@@ -1,0 +1,10 @@
+# Failover drill only: what the provider's load balancer does in front of the two nodes.
+:80 {
+	reverse_proxy {$NODE_A_ADDRESS}:80 {$NODE_B_ADDRESS}:80 {
+		health_uri /health/ready
+		health_interval 2s
+		health_timeout 2s
+		lb_try_duration 10s
+		lb_try_interval 250ms
+	}
+}

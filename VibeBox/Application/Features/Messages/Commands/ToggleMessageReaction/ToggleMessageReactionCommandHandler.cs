@@ -105,12 +105,17 @@ public sealed class ToggleMessageReactionCommandHandler
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        // The resulting count makes the event idempotent for clients: an event that overlaps a
+        // catch-up after a reconnect must not count the same reaction twice.
+        var count = await _reactionRepository.CountAsync(message.Id, request.Emoji, cancellationToken);
+
         await _realtimePublisher.MessageReactionChangedAsync(
             new MessageLocation(request.ChannelId, request.ConversationId),
             message.Id,
             request.Emoji,
             userId,
             added,
+            count,
             cancellationToken);
 
         return added;

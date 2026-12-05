@@ -3,6 +3,7 @@ using Amazon.S3;
 using Application.Common.Interfaces;
 using Application.Common.Settings;
 using Infrastructure.BackgroundServices;
+using Infrastructure.Persistence.ChangeFeed;
 using Infrastructure.Persistence;
 using Infrastructure.Persistence.Repositories;
 using Infrastructure.Security;
@@ -43,7 +44,7 @@ public static class DependencyInjectionExtensions
                 var config = new AmazonS3Config
                 {
                     ServiceURL = storageSettings.ServiceUrl,
-                    ForcePathStyle = true,
+                    ForcePathStyle = storageSettings.ForcePathStyle,
                     AuthenticationRegion = storageSettings.Region
                 };
 
@@ -69,6 +70,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<ILiveKitTokenService, LiveKitTokenService>();
         services.AddScoped<ISpaceRepository, SpaceRepository>();
         services.AddScoped<IMessageRepository, MessageRepository>();
+        services.AddScoped<IMessageChangeFeed, MessageChangeFeed>();
         services.AddScoped<IStorageDeletionOutboxRepository, StorageDeletionOutboxRepository>();
         services.AddScoped<IConversationRepository, ConversationRepository>();
         services.AddScoped<IMessageReactionRepository, MessageReactionRepository>();
@@ -76,6 +78,7 @@ public static class DependencyInjectionExtensions
         services.AddScoped<ISearchRepository, SearchRepository>();
 
         services.AddHostedService<StorageDeletionOutboxWorker>();
+        services.AddHostedService<MessageTombstoneCleanupWorker>();
 
         return services;
     }

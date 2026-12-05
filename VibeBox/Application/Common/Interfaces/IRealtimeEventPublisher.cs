@@ -29,6 +29,7 @@ public interface IRealtimeEventPublisher
         string emoji,
         Guid userId,
         bool added,
+        int count,
         CancellationToken cancellationToken);
 
     /// <summary>Tells the conversation's current members to refresh it (name, members, last message, unread count).</summary>

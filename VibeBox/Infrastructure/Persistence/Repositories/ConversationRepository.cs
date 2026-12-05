@@ -158,6 +158,18 @@ public sealed class ConversationRepository : IConversationRepository
         }
     }
 
+    public async Task<IReadOnlyList<Guid>> GetMemberConversationIdsAsync(
+        Guid userId,
+        IReadOnlyCollection<Guid> conversationIds,
+        CancellationToken cancellationToken)
+    {
+        return await _context.ConversationMembers
+            .AsNoTracking()
+            .Where(member => member.UserId == userId && conversationIds.Contains(member.ConversationId))
+            .Select(member => member.ConversationId)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyList<Guid>> GetMemberIdsAsync(
         Guid conversationId,
         CancellationToken cancellationToken)

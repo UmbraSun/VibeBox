@@ -56,4 +56,15 @@ public sealed class MessageReactionRepository
             .Where(reaction => messageIds.Contains(reaction.MessageId))
             .ToListAsync(cancellationToken);
     }
+
+    public Task<int> CountAsync(
+        Guid messageId,
+        string emoji,
+        CancellationToken cancellationToken)
+    {
+        return _context.MessageReactions
+            .CountAsync(
+                reaction => reaction.MessageId == messageId && reaction.Emoji == emoji,
+                cancellationToken);
+    }
 }

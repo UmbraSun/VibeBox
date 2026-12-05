@@ -1787,3 +1787,53 @@ span.user-avatar {
   background: #a78bfa55;
   color: #f5f5f5;
 }
+
+/* Messages written but not yet acknowledged by the server (outbox). */
+.pending-messages {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.pending-message {
+    align-self: flex-end;
+    max-width: 75%;
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px dashed rgba(255, 255, 255, 0.25);
+    background: rgba(255, 255, 255, 0.04);
+    opacity: 0.8;
+}
+
+.pending-message--failed {
+    border-color: rgba(239, 68, 68, 0.7);
+    opacity: 1;
+}
+
+.pending-message__content,
+.pending-message__files {
+    margin: 0 0 4px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.pending-message__status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.8rem;
+    color: rgba(255, 255, 255, 0.6);
+}
+
+.pending-message--failed .pending-message__status {
+    color: #fca5a5;
+}
+
+.pending-message__status button {
+    padding: 2px 8px;
+    font-size: 0.8rem;
+}

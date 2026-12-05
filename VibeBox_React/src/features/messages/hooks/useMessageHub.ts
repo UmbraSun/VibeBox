@@ -1,389 +1,104 @@
-
-import { useEffect } from "react";
-import {
-    HubConnectionBuilder,
-    HubConnectionState,
-    LogLevel,
-} from "@microsoft/signalr";
-import { useAuthStore } from "@/features/auth/store/authStore";
+import { useEffect, useRef } from "react";
 import type { MessageResponse } from "@/api/messagesApi";
-import { getErrorMessage } from "@/utils/getErrorMessage";
-
-type ConnectionStatus =
-    | "disconnected"
-    | "connecting"
-    | "connected"
-    | "error";
-
-interface MessageHubEvent {
-    id: string;
-    channelId?: string;
-    conversationId?: string;
-}
-
-interface MessageCreatedEvent extends MessageHubEvent {
-    /** The created message; absent only if the server sent an id-only event. */
-    message?: MessageResponse;
-}
-
-export interface MessageUpdatedEvent extends MessageHubEvent {
-    content: string | null;
-    updatedAtUtc: string | null;
-}
-
-export interface MessageReactionChangedEvent {
-    messageId: string;
-    channelId?: string | null;
-    conversationId?: string | null;
-    emoji: string;
-    userId: string;
-    added: boolean;
-}
+import { onHubEvent, subscribe } from "@/features/realtime/messageHubConnection";
+import type {
+    MessageReactionChangedEvent,
+    MessageUpdatedEvent,
+} from "@/features/realtime/hubEvents";
 
 interface UseMessageHubOptions {
+    /** Events of one open channel. */
     channelId?: string;
+    /** Events of one open conversation. */
     conversationId?: string;
+    /** Events of a conversation list: each change is reported by conversation id. */
     conversationIds?: string[];
     onMessageCreated?: (message?: MessageResponse) => void;
     onMessageDeleted?: (messageId: string) => void;
     onMessageUpdated?: (event: MessageUpdatedEvent) => void;
-    onConnected: () => void;
-    onStatusChange: (status: ConnectionStatus) => void;
-    onError: (message: string) => void;
+    onMessageReactionChanged?: (event: MessageReactionChangedEvent) => void;
     onConversationMessageChanged?: (conversationId: string) => void;
     onConversationUpdated?: (conversationId: string) => void;
     onNotificationsChanged?: () => void;
-    onMessageReactionChanged?: (
-        event: MessageReactionChangedEvent,
-    ) => void;
+    /**
+     * Runs once the subscription is active and again after every reconnect that may have missed
+     * events: the moment to load or catch up on state.
+     */
+    onConnected?: () => void;
 }
 
-export function useMessageHub({
-    channelId,
-    conversationId,
-    conversationIds,
-    onMessageCreated,
-    onMessageDeleted,
-    onMessageUpdated,
-    onConnected,
-    onStatusChange,
-    onError,
-    onConversationMessageChanged,
-    onConversationUpdated,
-    onNotificationsChanged,
-    onMessageReactionChanged,
-}: UseMessageHubOptions) {
+const sameId = (a: string | null | undefined, b: string | undefined) =>
+    Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+
+/** Message hub events for a channel, a conversation, a conversation list, or the user alone. */
+export function useMessageHub(options: UseMessageHubOptions) {
+    const { channelId, conversationId, conversationIds } = options;
+
+    const optionsRef = useRef(options);
+    useEffect(() => {
+        optionsRef.current = options;
+    });
+
     const conversationIdsKey = conversationIds?.join(",") ?? null;
 
     useEffect(() => {
-        const isConversationList = conversationIdsKey !== null;
-        const isConversation = Boolean(conversationId);
+        const listIds = conversationIdsKey?.split(",").filter(Boolean) ?? null;
+        const listIdSet = new Set(listIds?.map((id) => id.toLowerCase()));
+        const handlers = () => optionsRef.current;
 
-        const targetIds = isConversationList
-            ? conversationIdsKey.split(",").filter(Boolean)
-            : [conversationId ?? channelId].filter(
-                (id): id is string => Boolean(id),
-            );
+        /** The open chat's id if the event belongs to it, for single-chat subscriptions. */
+        const isOpenChat = (event: { channelId?: string | null; conversationId?: string | null }) =>
+            conversationId
+                ? sameId(event.conversationId, conversationId)
+                : sameId(event.channelId, channelId);
 
-        const isNotificationOnly =
-            !isConversationList &&
-            !conversationId &&
-            !channelId &&
-            (Boolean(onConversationUpdated) || Boolean(onNotificationsChanged));
+        const listConversationId = (event: { conversationId?: string | null }) =>
+            event.conversationId && listIdSet.has(event.conversationId.toLowerCase())
+                ? event.conversationId
+                : null;
 
-        if (
-            !isNotificationOnly &&
-            targetIds.length === 0
-        ) {
-            onStatusChange("disconnected");
-            return;
-        }
+        const offs = [
+            onHubEvent("MessageCreated", (event) => {
+                if (listIds) {
+                    const id = listConversationId(event);
+                    if (id) handlers().onConversationMessageChanged?.(id);
+                } else if (isOpenChat(event)) {
+                    handlers().onMessageCreated?.(event.message);
+                }
+            }),
+            onHubEvent("MessageDeleted", (event) => {
+                if (listIds) {
+                    const id = listConversationId(event);
+                    if (id) handlers().onConversationMessageChanged?.(id);
+                } else if (isOpenChat(event)) {
+                    handlers().onMessageDeleted?.(event.id);
+                }
+            }),
+            // Conversation lists refresh previews through ConversationUpdated; edits only matter in a chat.
+            onHubEvent("MessageUpdated", (event) => {
+                if (!listIds && isOpenChat(event)) handlers().onMessageUpdated?.(event);
+            }),
+            onHubEvent("MessageReactionChanged", (event) => {
+                if (listIds ? listConversationId(event) : isOpenChat(event)) {
+                    handlers().onMessageReactionChanged?.(event);
+                }
+            }),
+            onHubEvent("ConversationUpdated", (event) =>
+                handlers().onConversationUpdated?.(event.conversationId)),
+            onHubEvent("NotificationsChanged", () => handlers().onNotificationsChanged?.()),
+        ];
 
-        let active = true;
-
-        let connection:
-            | ReturnType<HubConnectionBuilder["build"]>
-            | null = null;
-
-        const conversationIdSet = new Set(
-            targetIds.map((id) => id.toLowerCase()),
+        const release = subscribe(
+            {
+                channelIds: !listIds && !conversationId && channelId ? [channelId] : [],
+                conversationIds: listIds ?? (conversationId ? [conversationId] : []),
+            },
+            () => handlers().onConnected?.(),
         );
 
-        function handleMessageCreated(event: MessageCreatedEvent) {
-            if (!active) return;
-
-            if (isConversationList) {
-                if (
-                    event.conversationId &&
-                    conversationIdSet.has(event.conversationId.toLowerCase())
-                ) {
-                    onConversationMessageChanged?.(event.conversationId);
-                }
-
-                return;
-            }
-
-            const eventId = isConversation
-                ? event.conversationId
-                : event.channelId;
-
-            if (eventId?.toLowerCase() === targetIds[0]?.toLowerCase()) {
-                onMessageCreated?.(event.message);
-            }
-        }
-
-        function handleMessageDeleted(event: MessageHubEvent) {
-            if (!active) return;
-
-            if (isConversationList) {
-                if (
-                    event.conversationId &&
-                    conversationIdSet.has(event.conversationId.toLowerCase())
-                ) {
-                    onConversationMessageChanged?.(event.conversationId);
-                }
-
-                return;
-            }
-
-            const eventId = isConversation
-                ? event.conversationId
-                : event.channelId;
-
-            if (eventId?.toLowerCase() === targetIds[0]?.toLowerCase()) {
-                onMessageDeleted?.(event.id);
-            }
-        }
-
-        // Conversation lists refresh previews through ConversationUpdated, so edits only matter for an open chat.
-        function handleMessageUpdated(event: MessageUpdatedEvent) {
-            if (!active || isConversationList) return;
-
-            const eventId = isConversation
-                ? event.conversationId
-                : event.channelId;
-
-            if (eventId?.toLowerCase() === targetIds[0]?.toLowerCase()) {
-                onMessageUpdated?.(event);
-            }
-        }
-
-        function handleMessageReactionChanged(
-            event: MessageReactionChangedEvent,
-        ) {
-            if (!active) return;
-
-            if (isConversationList) {
-                if (
-                    event.conversationId &&
-                    conversationIdSet.has(event.conversationId.toLowerCase())
-                ) {
-                    onMessageReactionChanged?.(event);
-                }
-
-                return;
-            }
-
-            const eventId = isConversation
-                ? event.conversationId
-                : event.channelId;
-
-            if (eventId?.toLowerCase() === targetIds[0]?.toLowerCase()) {
-                onMessageReactionChanged?.(event);
-            }
-        }
-
-        function handleConversationUpdated(event: {
-            conversationId: string;
-        }) {
-            if (!active) return;
-
-            onConversationUpdated?.(event.conversationId);
-        }
-
-        onStatusChange("connecting");
-
-        async function startConnection() {
-            const hubUrl = import.meta.env.VITE_MESSAGE_HUB_URL;
-
-            if (!hubUrl) {
-                if (active) {
-                    onStatusChange("error");
-                    onError("VITE_MESSAGE_HUB_URL is not configured.");
-                }
-
-                return;
-            }
-
-            const target = new HubConnectionBuilder()
-                .withUrl(hubUrl, {
-                    accessTokenFactory: () =>
-                        useAuthStore.getState().accessToken ?? "",
-                })
-                .withAutomaticReconnect()
-                .configureLogging(LogLevel.Information)
-                .build();
-
-            connection = target;
-
-            if (onMessageCreated || onConversationMessageChanged) {
-                target.on("MessageCreated", handleMessageCreated);
-            }
-
-            if (onMessageDeleted || onConversationMessageChanged) {
-                target.on("MessageDeleted", handleMessageDeleted);
-            }
-
-            if (onMessageUpdated) {
-                target.on("MessageUpdated", handleMessageUpdated);
-            }
-
-            if (onMessageReactionChanged) {
-                target.on(
-                    "MessageReactionChanged",
-                    handleMessageReactionChanged,
-                );
-            }
-
-            if (onConversationUpdated) {
-                target.on("ConversationUpdated", handleConversationUpdated);
-            }
-
-            if (onNotificationsChanged) {
-                target.on("NotificationsChanged", () => {
-                    if (active) {
-                        onNotificationsChanged();
-                    }
-                });
-            }
-
-            async function joinTargets() {
-                if (
-                    !active ||
-                    target.state !== HubConnectionState.Connected
-                ) {
-                    return;
-                }
-
-                for (const id of targetIds) {
-                    await target.invoke(
-                        isConversationList || isConversation
-                            ? "JoinConversation"
-                            : "JoinChannel",
-                        id,
-                    );
-                }
-
-                if (active) {
-                    onStatusChange("connected");
-                    onConnected();
-                }
-            }
-
-            target.onreconnecting(() => {
-                if (active) {
-                    onStatusChange("connecting");
-                }
-            });
-
-            target.onreconnected(async () => {
-                try {
-                    await joinTargets();
-                } catch (error: unknown) {
-                    console.error(
-                        "[Messages] Failed to rejoin message groups",
-                        error,
-                    );
-
-                    if (active) {
-                        onStatusChange("error");
-                        onError(
-                            getErrorMessage(
-                                error,
-                                "Unable to rejoin message groups.",
-                            ),
-                        );
-                    }
-                }
-            });
-
-            target.onclose(() => {
-                if (active) {
-                    onStatusChange("disconnected");
-                }
-            });
-
-            try {
-                await target.start();
-
-                if (!active) {
-                    await target.stop();
-                    return;
-                }
-
-                await joinTargets();
-            } catch (error: unknown) {
-                console.error(
-                    "[Messages] SignalR connection failed",
-                    error,
-                );
-
-                if (active) {
-                    onStatusChange("error");
-                    onError(
-                        getErrorMessage(
-                            error,
-                            "Unable to connect to the message hub.",
-                        ),
-                    );
-                }
-            }
-        }
-
-        void startConnection();
-
         return () => {
-            active = false;
-
-            const target = connection;
-
-            if (!target) return;
-
-            void (async () => {
-                try {
-                    if (
-                        !isNotificationOnly &&
-                        target.state === HubConnectionState.Connected
-                    ) {
-                        for (const id of targetIds) {
-                            await target.invoke(
-                                isConversationList || isConversation
-                                    ? "LeaveConversation"
-                                    : "LeaveChannel",
-                                id,
-                            );
-                        }
-                    }
-                } catch {
-                    // The connection may already be closed or reconnecting.
-                } finally {
-                    await target.stop();
-                }
-            })();
+            release();
+            offs.forEach((off) => off());
         };
-    }, [
-        channelId,
-        conversationId,
-        conversationIdsKey,
-        onMessageCreated,
-        onMessageDeleted,
-        onMessageUpdated,
-        onConnected,
-        onStatusChange,
-        onError,
-        onConversationMessageChanged,
-        onConversationUpdated,
-        onNotificationsChanged,
-        onMessageReactionChanged,
-    ]);
+    }, [channelId, conversationId, conversationIdsKey]);
 }

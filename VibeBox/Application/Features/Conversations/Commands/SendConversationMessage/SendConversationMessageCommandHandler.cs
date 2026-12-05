@@ -20,6 +20,7 @@ public sealed class SendConversationMessageCommandHandler
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
     private readonly IRealtimeEventPublisher _realtimePublisher;
+    private readonly MessageSendDeduplicator _deduplicator;
 
     public SendConversationMessageCommandHandler(
         IMessageRepository messageRepository,
@@ -29,7 +30,8 @@ public sealed class SendConversationMessageCommandHandler
         MessageNotificationFactory notificationFactory,
         INotificationRepository notificationRepository,
         IUserNotificationPublisher notificationPublisher,
-        IRealtimeEventPublisher realtimePublisher)
+        IRealtimeEventPublisher realtimePublisher,
+        MessageSendDeduplicator deduplicator)
     {
         _messageRepository = messageRepository;
         _conversationRepository = conversationRepository;
@@ -39,6 +41,7 @@ public sealed class SendConversationMessageCommandHandler
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
         _realtimePublisher = realtimePublisher;
+        _deduplicator = deduplicator;
     }
 
     public async Task<MessageResponse> Handle(
@@ -56,6 +59,13 @@ public sealed class SendConversationMessageCommandHandler
         {
             throw new KeyNotFoundException("Conversation was not found.");
         }
+
+        var location = MessageLocation.Conversation(conversation.Id);
+
+        var existing = await _deduplicator.FindExistingAsync(request.ClientMessageId, location, cancellationToken);
+
+        if (existing is not null)
+            return existing;
 
         var content = request.Content.Trim();
 
@@ -93,7 +103,8 @@ public sealed class SendConversationMessageCommandHandler
             currentUserId,
             content,
             createdAtUtc,
-            request.ReplyToMessageId);
+            request.ReplyToMessageId,
+            request.ClientMessageId);
 
         conversation.UpdateLastMessageAt(createdAtUtc);
 
@@ -106,7 +117,16 @@ public sealed class SendConversationMessageCommandHandler
         _notificationRepository.AddRange(notifications);
 
         await _messageRepository.AddAsync(message, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DuplicateClientMessageException)
+        {
+            // A concurrent retry of the same send was saved first.
+            return await _deduplicator.GetExistingAsync(request.ClientMessageId, location, cancellationToken);
+        }
 
         await _notificationPublisher.PublishChangedAsync(
             notifications.Select(notification => notification.UserId),
@@ -117,7 +137,7 @@ public sealed class SendConversationMessageCommandHandler
             message.Id,
             cancellationToken);
 
-        await _realtimePublisher.MessageCreatedAsync(MessageLocation.Conversation(request.ConversationId), response, cancellationToken);
+        await _realtimePublisher.MessageCreatedAsync(location, response, cancellationToken);
 
         return response;
     }

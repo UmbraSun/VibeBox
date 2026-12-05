@@ -8,5 +8,6 @@ public sealed record UploadMessageAttachmentCommand(
     Guid? ConversationId,
     string? Content,
     Guid? ReplyToMessageId,
-    IReadOnlyList<UploadMessageAttachmentFile> Files)
+    IReadOnlyList<UploadMessageAttachmentFile> Files,
+    Guid? ClientMessageId = null)
     : IRequest<MessageResponse>;

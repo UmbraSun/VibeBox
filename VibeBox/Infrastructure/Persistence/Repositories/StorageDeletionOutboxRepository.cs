@@ -14,47 +14,35 @@ public sealed class StorageDeletionOutboxRepository
         _context = context;
     }
 
+    // One statement picks and locks the oldest due message. SKIP LOCKED makes concurrent workers (one per API
+    // instance) take different messages instead of racing for the same one, so a lost race never looks like an
+    // empty outbox. The row lock lasts only for this statement; LockedUntilUtc/LockId guard the processing.
+    private const string ClaimSql = """
+        UPDATE storage_deletion_outbox
+        SET "LockedUntilUtc" = {1}, "LockId" = {2}, "Attempts" = "Attempts" + 1
+        WHERE "Id" = (
+            SELECT "Id" FROM storage_deletion_outbox
+            WHERE "ProcessedAtUtc" IS NULL
+              AND "NextAttemptAtUtc" <= {0}
+              AND ("LockedUntilUtc" IS NULL OR "LockedUntilUtc" <= {0})
+            ORDER BY "CreatedAtUtc"
+            LIMIT 1
+            FOR UPDATE SKIP LOCKED)
+        RETURNING *
+        """;
+
     public async Task<StorageDeletionOutboxMessage?> TryClaimNextAsync(
         DateTime now,
         DateTime lockUntil,
         CancellationToken cancellationToken)
     {
-        var candidateId = await _context.StorageDeletionOutboxMessages
-            .AsNoTracking()
-            .Where(x =>
-                x.ProcessedAtUtc == null &&
-                x.NextAttemptAtUtc <= now &&
-                (x.LockedUntilUtc == null || x.LockedUntilUtc <= now))
-            .OrderBy(x => x.CreatedAtUtc)
-            .Select(x => x.Id)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        if (candidateId == Guid.Empty)
-            return null;
-
-        var lockId = Guid.NewGuid();
-
         var claimed = await _context.StorageDeletionOutboxMessages
-            .Where(x =>
-                x.Id == candidateId &&
-                x.ProcessedAtUtc == null &&
-                x.NextAttemptAtUtc <= now &&
-                (x.LockedUntilUtc == null || x.LockedUntilUtc <= now))
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(x => x.LockedUntilUtc, lockUntil)
-                    .SetProperty(x => x.LockId, lockId)
-                    .SetProperty(x => x.Attempts, x => x.Attempts + 1),
-                cancellationToken);
-
-        if (claimed == 0)
-            return null;
-
-        return await _context.StorageDeletionOutboxMessages
+            .FromSqlRaw(ClaimSql, now, lockUntil, Guid.NewGuid())
             .AsNoTracking()
-            .FirstOrDefaultAsync(
-                x => x.Id == candidateId && x.LockId == lockId,
-                cancellationToken);
+            .AsAsyncEnumerable()
+            .ToListAsync(cancellationToken);
+
+        return claimed.SingleOrDefault();
     }
 
     public async Task<bool> MarkAsProcessedAsync(

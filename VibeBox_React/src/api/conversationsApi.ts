@@ -2,8 +2,8 @@
 import { apiClient } from "@/api/apiClient";
 import type {
     EditedMessageResponse,
+    MessageChangesResponse,
     MessageResponse,
-    SendMessageRequest,
 } from "@/api/messagesApi";
 
 export interface ConversationSummaryResponse {
@@ -42,10 +42,6 @@ export interface ConversationDetailsResponse {
 }
 
 interface CreateDirectConversationResponse {
-    id: string;
-}
-
-interface SendConversationMessageResponse {
     id: string;
 }
 
@@ -139,6 +135,19 @@ export const conversationsApi = {
         );
     },
 
+    /** Without `since`, returns only the current cursor. */
+    async getMessageChanges(
+        conversationId: string,
+        since?: string,
+    ): Promise<MessageChangesResponse> {
+        const response = await apiClient.get<MessageChangesResponse>(
+            `/conversations/${conversationId}/messages/changes`,
+            { params: { since } },
+        );
+
+        return response.data;
+    },
+
     async getMessages(
         conversationId: string,
         limit = 50,
@@ -155,45 +164,6 @@ export const conversationsApi = {
         );
 
         return response.data;
-    },
-
-    async sendMessage(
-        conversationId: string,
-        request: SendMessageRequest,
-    ): Promise<SendConversationMessageResponse> {
-        const response = await apiClient.post<SendConversationMessageResponse>(
-            `/conversations/${conversationId}/messages`,
-            request,
-        );
-
-        return response.data;
-    },
-
-    async uploadAttachments(
-        conversationId: string,
-        files: File[],
-        content?: string,
-        replyToMessageId?: string | null,
-    ) {
-        const formData = new FormData();
-        const trimmedContent = content?.trim();
-
-        if (trimmedContent) {
-            formData.append("content", trimmedContent);
-        }
-
-        if (replyToMessageId) {
-            formData.append("replyToMessageId", replyToMessageId);
-        }
-
-        files.forEach((file) => {
-            formData.append("files", file);
-        });
-
-        return apiClient.post<{ id: string }>(
-            `/conversations/${conversationId}/messages/attachments`,
-            formData,
-        );
     },
 
     async toggleReaction(

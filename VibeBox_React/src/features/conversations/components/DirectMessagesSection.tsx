@@ -9,6 +9,7 @@ import { ConversationChat } from "@/features/messages/components/ConversationCha
 import { useConversations } from "@/features/conversations/hooks/useConversations";
 import { useUserSearch } from "@/features/conversations/hooks/useUserSearch";
 import { useMessageHub } from "@/features/messages/hooks/useMessageHub";
+import { useOnReconnect } from "@/features/realtime/useOnReconnect";
 import { ConversationListItem } from "@/features/conversations/components/ConversationListItem";
 import {
     GroupCreationForm,
@@ -35,8 +36,6 @@ export function DirectMessagesSection({
         createGroup,
     } = useConversations();
 
-    const [hubError, setHubError] = useState<string | null>(null);
-
     const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const handleConversationUpdated = useCallback(
@@ -61,23 +60,16 @@ export function DirectMessagesSection({
         };
     }, []);
 
-    const handleHubError = useCallback((message: string) => {
-        setHubError(message);
-    }, []);
-
-    const handleHubStatusChange = useCallback(() => { }, []);
-    const handleHubConnected = useCallback(() => { }, []);
-
     const conversationIds = useMemo(
         () => conversations.map((conversation) => conversation.id),
         [conversations],
     );
 
+    // Previews and unread counters may have changed while the connection was down.
+    useOnReconnect(loadConversations);
+
     useMessageHub({
         conversationIds,
-        onConnected: handleHubConnected,
-        onStatusChange: handleHubStatusChange,
-        onError: handleHubError,
         onConversationUpdated: handleConversationUpdated,
         onConversationMessageChanged: handleConversationUpdated,
     });
@@ -299,10 +291,6 @@ export function DirectMessagesSection({
 
                         {error && (
                             <p className="direct-messages-error">{error}</p>
-                        )}
-
-                        {hubError && (
-                            <p className="direct-messages-error">{hubError}</p>
                         )}
 
                         {(["Direct", "Group"] as const).map((type) => {

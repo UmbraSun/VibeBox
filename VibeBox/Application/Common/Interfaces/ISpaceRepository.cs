@@ -25,6 +25,12 @@ public interface ISpaceRepository
     /// <param name="cancellationToken">Token to monitor for cancellation.</param>
     /// <returns>A task that represents the asynchronous operation. The task result contains a read-only list of spaces
     /// associated with the user.</returns>
+    /// <summary>Returns those of the given channels that are text channels of spaces the user is a member of.</summary>
+    Task<IReadOnlyList<Guid>> GetAccessibleTextChannelIdsAsync(
+        Guid userId,
+        IReadOnlyCollection<Guid> channelIds,
+        CancellationToken cancellationToken);
+
     Task<IReadOnlyList<Space>> GetByUserIdAsync(
         Guid userId,
         CancellationToken cancellationToken);

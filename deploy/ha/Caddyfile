@@ -1,0 +1,47 @@
+# Multi-host stack: a load balancer in front of the nodes terminates TLS and forwards plain HTTP to
+# this Caddy on each node's private address (see docs/DEPLOYMENT.md, "Multi-host deployment").
+{
+	servers {
+		# The load balancer reaches the nodes over the private network; keep its X-Forwarded-* headers
+		# so the API sees the real client address (rate limiting) and scheme.
+		trusted_proxies static private_ranges
+		client_ip_headers X-Forwarded-For
+	}
+}
+
+:80 {
+	bind {$NODE_ADDRESS}
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@backend path /api/* /hubs/* /health/*
+	handle @backend {
+		# Every node lists all four instances, with the same cookie secret, so the affinity cookie
+		# (SCALING.md, D13) leads to the same instance whichever node the load balancer picks. When a
+		# node is lost, its instances fail the health checks and their clients move to the others.
+		reverse_proxy {$NODE_A_ADDRESS}:8081 {$NODE_A_ADDRESS}:8082 {$NODE_B_ADDRESS}:8081 {$NODE_B_ADDRESS}:8082 {
+			lb_policy cookie vibebox_lb {$LB_COOKIE_SECRET}
+
+			# The interval must stay below the API's drain delay (Shutdown__DrainDelaySeconds).
+			health_uri /health/ready
+			health_interval 2s
+			health_timeout 2s
+			fail_duration 10s
+
+			lb_try_duration 10s
+			lb_try_interval 250ms
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

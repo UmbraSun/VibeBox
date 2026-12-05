@@ -47,4 +47,10 @@ public interface IMessageReactionRepository
     Task<IReadOnlyList<MessageReaction>> GetByMessageIdsAsync(
         IReadOnlyCollection<Guid> messageIds,
         CancellationToken cancellationToken);
+
+    /// <summary>Counts the reactions with the given emoji on a message.</summary>
+    Task<int> CountAsync(
+        Guid messageId,
+        string emoji,
+        CancellationToken cancellationToken);
 }

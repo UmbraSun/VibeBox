@@ -5,8 +5,10 @@ using Application.Common.Interfaces;
 using Application.Common.Settings;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.AspNetCore.SignalR.StackExchangeRedis;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
+using StackExchange.Redis;
 using System.Text;
 
 namespace Api.Extensions;
@@ -28,14 +30,16 @@ public static class DependencyInjectionExtensions
         services.AddControllers();
         services.AddCorsConfig(configuration, environment);
         services.AddRateLimiting();
+        services.AddSingleton<ShutdownDrain>();
         services.AddHealthChecks()
             .AddCheck<PostgreSqlHealthCheck>("postgresql", tags: [ReadinessTag])
-            .AddCheck<ObjectStorageHealthCheck>("object-storage", tags: [ReadinessTag]);
+            .AddCheck<ObjectStorageHealthCheck>("object-storage", tags: [ReadinessTag])
+            .AddCheck<ShutdownDrain>("shutdown", tags: [ReadinessTag]);
         services.AddSwagger();
         services.AddAuthorization(configuration);
         services.AddHttpContextAccessor();
         services.AddServices();
-        services.AddSignalRConf();
+        services.AddSignalRConf(configuration);
 
         return services;
     }
@@ -146,15 +150,45 @@ public static class DependencyInjectionExtensions
         services.AddScoped<MessageHubGroupEvictor>();
         services.AddScoped<IRealtimeEventPublisher, SignalRRealtimeEventPublisher>();
         services.AddSingleton<HubConnectionRegistry>();
+        services.AddSingleton<HubGroupEvictionBus>();
     }
 
-    private static void AddSignalRConf(this IServiceCollection services)
+    private static void AddSignalRConf(this IServiceCollection services, IConfiguration configuration)
     {
-        services.AddSignalR(options =>
+        var signalR = services.AddSignalR(options =>
         {
-            options.EnableDetailedErrors = true;
             options.MaximumReceiveMessageSize = 1024 * 1024; // 1 MB
         });
+
+        // Several API instances share hub events through Redis (SCALING.md, D12). Without a Redis
+        // connection string the API runs as a single instance with the in-memory lifetime manager.
+        var redisConnectionString = configuration.GetConnectionString("Redis");
+
+        if (!string.IsNullOrWhiteSpace(redisConnectionString))
+        {
+            var redisOptions = ConfigurationOptions.Parse(redisConnectionString);
+            // Start and keep running while Redis is unreachable; the client reconnects in the background.
+            redisOptions.AbortOnConnectFail = false;
+
+            // One multiplexer for the backplane, evictions and restore detection.
+            services.AddSingleton<IConnectionMultiplexer>(_ => ConnectionMultiplexer.Connect(redisOptions));
+
+            signalR.AddStackExchangeRedis(options =>
+                options.Configuration.ChannelPrefix = RedisChannel.Literal("vibebox"));
+
+            services.AddOptions<RedisOptions>()
+                .Configure<IConnectionMultiplexer>((options, redis) =>
+                    options.ConnectionFactory = _ => Task.FromResult(redis));
+
+            services.AddHostedService<HubGroupEvictionSubscriber>();
+            services.AddHostedService<HubResyncOnRedisRestore>();
+        }
+
+        // Exception details reach clients only in Development; KeepAliveInterval (15 s) and
+        // ClientTimeoutInterval (30 s) keep their defaults, which match the client's settings.
+        services.AddOptions<HubOptions>()
+            .Configure<IHostEnvironment>((options, environment) =>
+                options.EnableDetailedErrors = environment.IsDevelopment());
 
         services.AddSingleton<IUserIdProvider, SignalRUserIdProvider>();
 

@@ -12,7 +12,24 @@
 
 	@backend path /api/* /hubs/* /health/*
 	handle @backend {
-		reverse_proxy api:8080
+		reverse_proxy api-1:8080 api-2:8080 {
+			# Affinity (SCALING.md, D13): SignalR negotiation, the long-polling fallback and stateful
+			# reconnect need the client to return to the same instance. A client whose instance is down
+			# is moved to a healthy one and catches up after reconnecting.
+			lb_policy cookie vibebox_lb
+
+			# Active checks take an instance out of rotation while it is not ready (database or object
+			# storage unreachable) or is shutting down; passive ones on errors in the meantime. The
+			# interval must stay below the API's drain delay (Shutdown__DrainDelaySeconds in compose).
+			health_uri /health/ready
+			health_interval 2s
+			health_timeout 2s
+			fail_duration 10s
+
+			# A request that cannot reach its instance (stopped, restarting) is retried on another one.
+			lb_try_duration 10s
+			lb_try_interval 250ms
+		}
 	}
 
 	handle {

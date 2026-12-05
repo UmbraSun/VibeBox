@@ -1,0 +1,54 @@
+# Patroni settings shared by every database node. Node-specific values and secrets come from
+# PATRONI_* environment variables (deploy/ha/docker-compose.yml): name, addresses, etcd hosts, passwords.
+scope: vibebox
+
+bootstrap:
+  # Written to etcd when the cluster is first created; change later with `patronictl edit-config`.
+  dcs:
+    ttl: 30
+    loop_wait: 10
+    retry_timeout: 10
+    # A commit returns only after the synchronous standby has flushed it, and Patroni promotes only that
+    # standby, so a failover loses no acknowledged transaction. Not strict: with the standby down the
+    # primary keeps accepting writes alone (and a failover is then impossible until the standby is back).
+    synchronous_mode: true
+    synchronous_mode_strict: false
+    postgresql:
+      use_pg_rewind: true
+      use_slots: true
+      parameters:
+        # Two API hosts x two instances x pool size 40 (deploy/ha/docker-compose.yml), plus maintenance.
+        max_connections: 200
+        wal_log_hints: true
+        # Only the primary archives (pgBackRest does not support several writers to one repository).
+        archive_mode: "on"
+        archive_command: pgbackrest --stanza=vibebox archive-push %p
+        archive_timeout: 60
+        # A standby that is down for long keeps WAL on the primary through its slot; cap it so the
+        # primary's disk cannot fill up. A standby that falls further behind is rebuilt by Patroni.
+        max_slot_wal_keep_size: 10GB
+  initdb:
+    - encoding: UTF8
+    - data-checksums
+  post_bootstrap: /usr/local/bin/patroni-post-bootstrap.sh
+
+postgresql:
+  # The same directory as the single-host image, so pgbackrest.conf (pg1-path) applies to both.
+  data_dir: /var/lib/postgresql/18/docker
+  bin_dir: /usr/local/bin
+  pgpass: /tmp/pgpass
+  parameters:
+    unix_socket_directories: /var/run/postgresql
+  # A standby that is behind can also replay WAL from the archive.
+  recovery_conf:
+    restore_command: pgbackrest --stanza=vibebox archive-get %f "%p"
+  pg_hba:
+    # The backup container connects over the shared socket as the same OS user.
+    - local all all peer
+    - host replication replicator 0.0.0.0/0 scram-sha-256
+    - host all all 0.0.0.0/0 scram-sha-256
+
+# A hardware watchdog is not available inside a container. Patroni runs PostgreSQL as its child, so if
+# Patroni dies the container stops and PostgreSQL with it.
+watchdog:
+  mode: "off"

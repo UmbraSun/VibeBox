@@ -43,6 +43,7 @@ public sealed class UploadMessageAttachmentCommandHandler
     private readonly INotificationRepository _notificationRepository;
     private readonly IUserNotificationPublisher _notificationPublisher;
     private readonly IRealtimeEventPublisher _realtimePublisher;
+    private readonly MessageSendDeduplicator _deduplicator;
 
     public UploadMessageAttachmentCommandHandler(
         IMessageRepository messageRepository,
@@ -54,7 +55,8 @@ public sealed class UploadMessageAttachmentCommandHandler
         MessageNotificationFactory notificationFactory,
         INotificationRepository notificationRepository,
         IUserNotificationPublisher notificationPublisher,
-        IRealtimeEventPublisher realtimePublisher)
+        IRealtimeEventPublisher realtimePublisher,
+        MessageSendDeduplicator deduplicator)
     {
         _messageRepository = messageRepository;
         _spaceAccessGuard = spaceAccessGuard;
@@ -66,6 +68,7 @@ public sealed class UploadMessageAttachmentCommandHandler
         _notificationRepository = notificationRepository;
         _notificationPublisher = notificationPublisher;
         _realtimePublisher = realtimePublisher;
+        _deduplicator = deduplicator;
     }
 
     public async Task<MessageResponse> Handle(
@@ -109,6 +112,14 @@ public sealed class UploadMessageAttachmentCommandHandler
             if (conversation is null)
                 throw new KeyNotFoundException("Conversation was not found.");
         }
+
+        var location = new MessageLocation(request.ChannelId, request.ConversationId);
+
+        // Before any file is stored: a retry of a committed upload must not store the files again.
+        var existing = await _deduplicator.FindExistingAsync(request.ClientMessageId, location, cancellationToken);
+
+        if (existing is not null)
+            return existing;
 
         if (request.Files.Count == 0 || request.Files.Count > MaxFilesCount)
             throw new ValidationException(
@@ -222,14 +233,16 @@ public sealed class UploadMessageAttachmentCommandHandler
                 currentUserId,
                 content,
                 createdAtUtc,
-                request.ReplyToMessageId)
+                request.ReplyToMessageId,
+                request.ClientMessageId)
             : Message.CreateForConversation(
                 messageId,
                 conversation!.Id,
                 currentUserId,
                 content,
                 createdAtUtc,
-                request.ReplyToMessageId);
+                request.ReplyToMessageId,
+                request.ClientMessageId);
 
         conversation?.UpdateLastMessageAt(createdAtUtc);
 
@@ -283,7 +296,7 @@ public sealed class UploadMessageAttachmentCommandHandler
 
             await _context.SaveChangesAsync(cancellationToken);
         }
-        catch
+        catch (Exception exception)
         {
             foreach (var storageKey in storageKeys)
             {
@@ -299,6 +312,10 @@ public sealed class UploadMessageAttachmentCommandHandler
                 }
             }
 
+            // A concurrent retry of the same upload was saved first; its files are the ones kept.
+            if (exception is DuplicateClientMessageException)
+                return await _deduplicator.GetExistingAsync(request.ClientMessageId, location, cancellationToken);
+
             throw;
         }
 
@@ -312,7 +329,7 @@ public sealed class UploadMessageAttachmentCommandHandler
             messageId,
             cancellationToken);
 
-        await _realtimePublisher.MessageCreatedAsync(new MessageLocation(request.ChannelId, request.ConversationId), response, cancellationToken);
+        await _realtimePublisher.MessageCreatedAsync(location, response, cancellationToken);
 
         return response;
     }

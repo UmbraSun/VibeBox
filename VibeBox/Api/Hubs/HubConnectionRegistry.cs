@@ -4,7 +4,8 @@ namespace Api.Hubs;
 
 /// <summary>
 /// Tracks the open <see cref="MessageHub"/> connections of each user, so that their connections can be
-/// removed from groups they lose access to. In-memory: valid for a single API instance.
+/// removed from groups they lose access to. In-memory, so each instance tracks only its own connections;
+/// evictions reach every instance through <see cref="HubGroupEvictionBus"/>.
 /// </summary>
 public sealed class HubConnectionRegistry
 {
@@ -29,5 +30,10 @@ public sealed class HubConnectionRegistry
         return _connections.TryGetValue(userId, out var connectionIds)
             ? connectionIds.Keys.ToArray()
             : [];
+    }
+
+    public IReadOnlyList<string> GetAllConnectionIds()
+    {
+        return _connections.Values.SelectMany(connectionIds => connectionIds.Keys).ToArray();
     }
 }

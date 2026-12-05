@@ -1,5 +1,6 @@
 import type {
     EditedMessageResponse,
+    MessageChangesResponse,
     MessageResponse,
 } from "@/api/messagesApi";
 
@@ -68,4 +69,29 @@ export function mergeMessages(
 
         return dateDifference || a.id.localeCompare(b.id);
     });
+}
+
+/**
+ * Applies a change-feed result: removes deleted messages and upserts changed ones. A changed
+ * message older than everything loaded is skipped, so catching up never leaves a gap in history.
+ */
+export function applyMessageChanges(
+    current: MessageResponse[],
+    changes: Pick<MessageChangesResponse, "messages" | "deletedMessageIds">,
+): MessageResponse[] {
+    const remaining = changes.deletedMessageIds.reduce(removeMessage, current);
+
+    const loadedIds = new Set(remaining.map((message) => message.id));
+    const oldestLoadedAt = remaining.length > 0
+        ? new Date(remaining[0].createdAtUtc).getTime()
+        : null;
+
+    const relevant = changes.messages.filter(
+        (message) =>
+            oldestLoadedAt === null ||
+            loadedIds.has(message.id) ||
+            new Date(message.createdAtUtc).getTime() >= oldestLoadedAt,
+    );
+
+    return relevant.length > 0 ? mergeMessages(remaining, relevant) : remaining;
 }

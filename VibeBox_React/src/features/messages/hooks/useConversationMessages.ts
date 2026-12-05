@@ -1,18 +1,22 @@
-
 import {
     useCallback,
     useEffect,
+    useMemo,
     useRef,
     useState,
 } from "react";
 import type { MessageResponse } from "@/api/messagesApi";
 import { messageService } from "@/features/messages/services/messageService";
 import { useMessageHub } from "./useMessageHub";
+import { useMessageSync } from "./useMessageSync";
+import { useOutboxSend } from "@/features/messages/outbox/useOutboxSend";
+import type { MessageTarget } from "@/features/messages/outbox/types";
 import type {
     MessageReactionChangedEvent,
     MessageUpdatedEvent,
-} from "./useMessageHub";
+} from "@/features/realtime/hubEvents";
 import {
+    applyMessageChanges,
     applyMessageEdit,
     mergeMessages,
     removeMessage,
@@ -20,33 +24,23 @@ import {
 import { useAuthStore } from "@/features/auth/store/authStore";
 import { getCurrentUserId } from "@/features/messages/utils/tokenUtils";
 import { applyReactionChange } from "@/features/messages/utils/reactionUtils";
-
 import { getErrorMessage } from "@/utils/getErrorMessage";
-const PAGE_SIZE = 50;
-const HUB_REFRESH_DELAY = 100;
-const RECENT_REFRESH_WINDOW = 500;
 
-type ConnectionStatus =
-    | "disconnected"
-    | "connecting"
-    | "connected"
-    | "error";
+const PAGE_SIZE = 50;
 
 export function useConversationMessages(conversationId: string) {
     const accessToken = useAuthStore((state) => state.accessToken);
     const currentUserId = getCurrentUserId(accessToken);
     const [messages, setMessages] = useState<MessageResponse[]>([]);
-    const [connectionStatus, setConnectionStatus] =
-        useState<ConnectionStatus>("disconnected");
     const [isLoading, setIsLoading] = useState(true);
     const [isLoadingOlder, setIsLoadingOlder] = useState(false);
     const [hasMoreMessages, setHasMoreMessages] = useState(true);
-    const [isSending, setIsSending] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
     const activeConversationIdRef = useRef(conversationId);
     activeConversationIdRef.current = conversationId;
 
+    /** Incremented when the conversation changes or is reloaded, so older pages in flight are dropped. */
     const requestVersionRef = useRef(0);
 
     const olderRequestRef = useRef<{
@@ -54,121 +48,30 @@ export function useConversationMessages(conversationId: string) {
         requestVersion: number;
     } | null>(null);
 
-    const refreshPromiseRef = useRef<{
-        conversationId: string;
-        requestVersion: number;
-        promise: Promise<void>;
-    } | null>(null);
-
-    const hubRefreshTimerRef =
-        useRef<ReturnType<typeof setTimeout> | null>(null);
-
-    const lastRefreshAtRef = useRef(0);
-
-    const loadMessages = useCallback(async () => {
-        const requestVersion = requestVersionRef.current;
-
-        try {
-            const result = await messageService.getConversationMessages(
-                conversationId,
-                PAGE_SIZE,
-            );
-
-            if (
-                activeConversationIdRef.current !== conversationId ||
-                requestVersionRef.current !== requestVersion
-            ) {
-                return;
-            }
-
+    const { reload, catchUp, noteEvent } = useMessageSync({
+        chatKey: conversationId,
+        fetchChanges: (since) =>
+            messageService.getConversationChanges(conversationId, since),
+        loadLatest: () =>
+            messageService.getConversationMessages(conversationId, PAGE_SIZE),
+        onLoaded: (result) => {
+            requestVersionRef.current += 1;
+            olderRequestRef.current = null;
+            setIsLoadingOlder(false);
             setMessages(result);
             setHasMoreMessages(result.length === PAGE_SIZE);
             setError(null);
-        } catch (requestError: unknown) {
-            if (
-                activeConversationIdRef.current === conversationId &&
-                requestVersionRef.current === requestVersion
-            ) {
-                setError(
-                    getErrorMessage(
-                        requestError,
-                        "Unable to load messages.",
-                    ),
-                );
-            }
-        } finally {
-            if (
-                activeConversationIdRef.current === conversationId &&
-                requestVersionRef.current === requestVersion
-            ) {
-                setIsLoading(false);
-            }
-        }
-    }, [conversationId]);
-
-    const refreshLatestMessages = useCallback((): Promise<void> => {
-        const requestVersion = requestVersionRef.current;
-
-        if (activeConversationIdRef.current !== conversationId) {
-            return Promise.resolve();
-        }
-
-        const existingRequest = refreshPromiseRef.current;
-
-        if (
-            existingRequest?.conversationId === conversationId &&
-            existingRequest.requestVersion === requestVersion
-        ) {
-            return existingRequest.promise;
-        }
-
-        lastRefreshAtRef.current = Date.now();
-
-        const refresh = async (): Promise<void> => {
-            try {
-                const result = await messageService.getConversationMessages(
-                    conversationId,
-                    PAGE_SIZE,
-                );
-
-                if (
-                    activeConversationIdRef.current !== conversationId ||
-                    requestVersionRef.current !== requestVersion
-                ) {
-                    return;
-                }
-
-                setMessages((current) => mergeMessages(current, result));
-                setError(null);
-            } catch (requestError: unknown) {
-                if (
-                    activeConversationIdRef.current === conversationId &&
-                    requestVersionRef.current === requestVersion
-                ) {
-                    setError(
-                        getErrorMessage(
-                            requestError,
-                            "Unable to refresh messages.",
-                        ),
-                    );
-                }
-            }
-        };
-
-        const promise = refresh().finally(() => {
-            if (refreshPromiseRef.current?.promise === promise) {
-                refreshPromiseRef.current = null;
-            }
-        });
-
-        refreshPromiseRef.current = {
-            conversationId,
-            requestVersion,
-            promise,
-        };
-
-        return promise;
-    }, [conversationId]);
+            setIsLoading(false);
+        },
+        onChanges: (changes) => {
+            setMessages((current) => applyMessageChanges(current, changes));
+            setError(null);
+        },
+        onError: (requestError) => {
+            setError(getErrorMessage(requestError, "Unable to load messages."));
+            setIsLoading(false);
+        },
+    });
 
     const loadOlderMessages = useCallback(async () => {
         if (
@@ -243,84 +146,14 @@ export function useConversationMessages(conversationId: string) {
         messages,
     ]);
 
-    const sendMessage = useCallback(
-        async (
-            content: string,
-            replyToMessageId?: string | null,
-        ) => {
-            const normalizedContent = content.trim();
-
-            if (!normalizedContent || isSending) return;
-
-            setIsSending(true);
-            setError(null);
-
-            try {
-                await messageService.sendConversationMessage(
-                    conversationId,
-                    normalizedContent,
-                    replyToMessageId,
-                );
-
-                await refreshLatestMessages();
-            } catch (requestError: unknown) {
-                if (activeConversationIdRef.current === conversationId) {
-                    setError(
-                        getErrorMessage(
-                            requestError,
-                            "Unable to send message.",
-                        ),
-                    );
-                }
-
-                throw requestError;
-            } finally {
-                if (activeConversationIdRef.current === conversationId) {
-                    setIsSending(false);
-                }
-            }
-        },
-        [conversationId, isSending, refreshLatestMessages],
+    const outboxTarget = useMemo<MessageTarget>(
+        () => ({ kind: "conversation", id: conversationId }),
+        [conversationId],
     );
 
-    const sendAttachments = useCallback(
-        async (
-            files: File[],
-            content?: string,
-            replyToMessageId?: string | null,
-        ) => {
-            if (isSending || files.length === 0) return;
-
-            setIsSending(true);
-            setError(null);
-
-            try {
-                await messageService.sendConversationAttachments(
-                    conversationId,
-                    files,
-                    content,
-                    replyToMessageId,
-                );
-
-                await refreshLatestMessages();
-            } catch (requestError: unknown) {
-                if (activeConversationIdRef.current === conversationId) {
-                    setError(
-                        getErrorMessage(
-                            requestError,
-                            "Unable to upload attachments.",
-                        ),
-                    );
-                }
-
-                throw requestError;
-            } finally {
-                if (activeConversationIdRef.current === conversationId) {
-                    setIsSending(false);
-                }
-            }
-        },
-        [conversationId, isSending, refreshLatestMessages],
+    const { sendMessage, sendAttachments, isSending } = useOutboxSend(
+        outboxTarget,
+        catchUp,
     );
 
     const deleteMessage = useCallback(
@@ -391,11 +224,7 @@ export function useConversationMessages(conversationId: string) {
                     emoji,
                 );
 
-                if (activeConversationIdRef.current !== conversationId) {
-                    return;
-                }
-
-                await refreshLatestMessages();
+                await catchUp();
             } catch (requestError: unknown) {
                 if (activeConversationIdRef.current === conversationId) {
                     setError(
@@ -407,111 +236,63 @@ export function useConversationMessages(conversationId: string) {
                 }
             }
         },
-        [conversationId, refreshLatestMessages],
+        [conversationId, catchUp],
     );
 
     const handleMessageReactionChanged = useCallback(
         (event: MessageReactionChangedEvent) => {
-            if (currentUserId && event.userId === currentUserId) {
-                return;
-            }
-
+            noteEvent();
             setMessages((current) =>
                 applyReactionChange(current, event, currentUserId),
             );
         },
-        [conversationId, currentUserId],
+        [noteEvent, currentUserId],
     );
 
     const handleMessageCreated = useCallback((message?: MessageResponse) => {
+        noteEvent();
         if (message) {
             setMessages((current) => mergeMessages(current, [message]));
             return;
         }
 
-        if (
-            Date.now() - lastRefreshAtRef.current <
-            RECENT_REFRESH_WINDOW
-        ) {
-            return;
-        }
-
-        if (hubRefreshTimerRef.current) {
-            clearTimeout(hubRefreshTimerRef.current);
-        }
-
-        hubRefreshTimerRef.current = setTimeout(() => {
-            hubRefreshTimerRef.current = null;
-            void refreshLatestMessages();
-        }, HUB_REFRESH_DELAY);
-    }, [refreshLatestMessages]);
+        void catchUp();
+    }, [catchUp, noteEvent]);
 
     const handleMessageDeleted = useCallback((messageId: string) => {
+        noteEvent();
         setMessages((current) => removeMessage(current, messageId));
-    }, []);
+    }, [noteEvent]);
 
     const handleMessageUpdated = useCallback((event: MessageUpdatedEvent) => {
+        noteEvent();
         setMessages((current) => applyMessageEdit(current, event));
-    }, []);
-
-    const handleConnected = useCallback(() => {
-        void refreshLatestMessages();
-    }, [refreshLatestMessages]);
-
-    const handleStatusChange = useCallback((status: ConnectionStatus) => {
-        setConnectionStatus(status);
-    }, []);
-
-    const handleHubError = useCallback((message: string) => {
-        setError(message);
-        setIsLoading(false);
-    }, []);
+    }, [noteEvent]);
 
     useEffect(() => {
         requestVersionRef.current += 1;
-
-        if (hubRefreshTimerRef.current) {
-            clearTimeout(hubRefreshTimerRef.current);
-            hubRefreshTimerRef.current = null;
-        }
-
         olderRequestRef.current = null;
-        refreshPromiseRef.current = null;
-        lastRefreshAtRef.current = 0;
 
         setMessages([]);
         setIsLoading(true);
         setIsLoadingOlder(false);
         setHasMoreMessages(true);
-        setIsSending(false);
         setError(null);
 
-        void loadMessages();
-
-        return () => {
-            requestVersionRef.current += 1;
-
-            if (hubRefreshTimerRef.current) {
-                clearTimeout(hubRefreshTimerRef.current);
-                hubRefreshTimerRef.current = null;
-            }
-        };
-    }, [conversationId, loadMessages]);
+        void reload();
+    }, [conversationId, reload]);
 
     useMessageHub({
         conversationId,
         onMessageCreated: handleMessageCreated,
         onMessageDeleted: handleMessageDeleted,
         onMessageUpdated: handleMessageUpdated,
-        onConnected: handleConnected,
-        onStatusChange: handleStatusChange,
         onMessageReactionChanged: handleMessageReactionChanged,
-        onError: handleHubError,
+        onConnected: catchUp,
     });
 
     return {
         messages,
-        connectionStatus,
         isLoading,
         isLoadingOlder,
         hasMoreMessages,
@@ -523,6 +304,6 @@ export function useConversationMessages(conversationId: string) {
         deleteMessage,
         loadOlderMessages,
         toggleReaction,
-        reloadMessages: refreshLatestMessages,
+        reloadMessages: catchUp,
     };
 }

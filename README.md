@@ -33,6 +33,7 @@ This project is intended as a pet project for technology demonstration, as well 
 - [Project Status](docs/STATUS.md)
 - [Development Guidelines](docs/DEVELOPMENT.md)
 - [Deployment](docs/DEPLOYMENT.md)
+- [Scaling and Fault Tolerance](docs/SCALING.md)
 
 ## Local API Addresses
 

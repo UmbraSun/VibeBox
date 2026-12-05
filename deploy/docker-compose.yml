@@ -7,21 +7,133 @@ x-logging: &logging
     max-size: "10m"
     max-file: "5"
 
+# pgBackRest repository: off-host S3-compatible storage, encrypted with BACKUP_ENCRYPTION_PASSPHRASE.
+# Shared by the database (WAL archiving) and the backup scheduler.
+# Every API instance runs the same image and settings. Behind Caddy they share hub events through Redis
+# (SCALING.md, D12); a client stays on one instance through Caddy cookie affinity (D13).
+x-api: &api
+  build:
+    context: ../VibeBox
+    dockerfile: Api/Dockerfile
+  # One image for every instance, so a rolling deploy replaces them one by one from the same build.
+  image: vibebox-api
+  restart: unless-stopped
+  depends_on:
+    postgres:
+      condition: service_healthy
+    storage-init:
+      condition: service_completed_successfully
+    redis:
+      condition: service_healthy
+  # SIGTERM first drains: readiness fails and the instance keeps serving for Shutdown__DrainDelaySeconds,
+  # longer than Caddy's health_interval, so Caddy stops routing to it. Then hub connections close (clients
+  # reconnect to another instance and catch up) and requests in flight finish (ASP.NET Core waits up to 30 s).
+  stop_grace_period: 40s
+  # Ready = database and object storage reachable. `docker compose up -d --wait api-N` waits for it
+  # during a rolling deploy; Caddy runs its own check for routing.
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8080/health/ready"]
+    interval: 10s
+    timeout: 5s
+    start_period: 30s
+    start_interval: 2s
+    retries: 3
+  environment:
+    ASPNETCORE_ENVIRONMENT: Production
+    # Trust X-Forwarded-For/Proto from the reverse proxy; the API port is not published outside the stack.
+    ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+    Shutdown__DrainDelaySeconds: "5"
+    # Connection budget: instances x Maximum Pool Size (2 x 40) stays below max_connections (100),
+    # leaving room for backups and maintenance sessions.
+    ConnectionStrings__PostgreSQL: Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};Maximum Pool Size=${API_DB_POOL_SIZE:-40}
+    ConnectionStrings__Redis: redis:6379
+    Jwt__Issuer: VibeBox
+    Jwt__Audience: VibeBox.Client
+    Jwt__SecretKey: ${JWT_SECRET_KEY}
+    Jwt__AccessTokenLifetimeMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+    Jwt__RefreshTokenLifetimeDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
+    ObjectStorage__ServiceUrl: http://storage:9000
+    ObjectStorage__BucketName: ${STORAGE_BUCKET}
+    ObjectStorage__AccessKey: ${STORAGE_ACCESS_KEY}
+    ObjectStorage__SecretKey: ${STORAGE_SECRET_KEY}
+    ObjectStorage__Region: us-east-1
+    LiveKit__Url: ${LIVEKIT_URL}
+    LiveKit__ApiKey: ${LIVEKIT_API_KEY}
+    LiveKit__ApiSecret: ${LIVEKIT_API_SECRET}
+  logging: *logging
+
+x-pgbackrest-env: &pgbackrest-env
+  PGBACKREST_REPO1_TYPE: s3
+  PGBACKREST_REPO1_PATH: /pgbackrest
+  PGBACKREST_REPO1_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT}
+  PGBACKREST_REPO1_S3_REGION: ${BACKUP_S3_REGION}
+  PGBACKREST_REPO1_S3_BUCKET: ${BACKUP_S3_BUCKET}
+  PGBACKREST_REPO1_S3_KEY: ${BACKUP_S3_ACCESS_KEY}
+  PGBACKREST_REPO1_S3_KEY_SECRET: ${BACKUP_S3_SECRET_KEY}
+  PGBACKREST_REPO1_S3_URI_STYLE: ${BACKUP_S3_URI_STYLE:-host}
+  PGBACKREST_REPO1_CIPHER_PASS: ${BACKUP_ENCRYPTION_PASSPHRASE}
+  PGBACKREST_PG1_USER: ${POSTGRES_USER}
+  PGBACKREST_PG1_DATABASE: ${POSTGRES_DB}
+
 services:
   postgres:
-    image: postgres:18-alpine
+    build:
+      context: ./postgres
+      target: server
+    image: vibebox-postgres
     restart: unless-stopped
+    # Every completed WAL segment is archived; archive_timeout forces a segment switch at least once a
+    # minute while there are writes, which bounds the data lost with the host to about one minute.
+    command:
+      - postgres
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=pgbackrest --stanza=vibebox archive-push %p
+      - -c
+      - archive_timeout=60
+      - -c
+      - max_connections=100
     environment:
+      <<: *pgbackrest-env
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - postgres_data:/var/lib/postgresql
+      - postgres_socket:/var/run/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 10s
       timeout: 5s
       retries: 5
+    logging: *logging
+
+  # Creates the pgBackRest repository, checks archiving, and runs weekly full and daily differential backups.
+  # It reads the data directory and talks to the server over the shared Unix socket.
+  backup:
+    build:
+      context: ./postgres
+      target: server
+    image: vibebox-postgres
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/usr/local/bin/backup-scheduler.sh"]
+    environment:
+      <<: *pgbackrest-env
+      BACKUP_FULL_SCHEDULE: ${BACKUP_FULL_SCHEDULE:-30 3 * * 0}
+      BACKUP_DIFF_SCHEDULE: ${BACKUP_DIFF_SCHEDULE:-30 3 * * 1-6}
+    volumes:
+      - postgres_data:/var/lib/postgresql:ro
+      - postgres_socket:/var/run/postgresql
+    healthcheck:
+      # Unhealthy while the latest WAL archiving attempt failed (pg_stat_archiver).
+      test: ["CMD-SHELL", "gosu postgres psql -h /var/run/postgresql -U \"$$PGBACKREST_PG1_USER\" -d \"$$PGBACKREST_PG1_DATABASE\" -tAc \"select coalesce(last_failed_time < last_archived_time, last_failed_time is null) from pg_stat_archiver\" | grep -q t"]
+      interval: 1m
+      timeout: 10s
+      start_period: 2m
     logging: *logging
 
   storage:
@@ -61,42 +173,62 @@ services:
         exit 1
     logging: *logging
 
-  api:
-    build:
-      context: ../VibeBox
-      dockerfile: Api/Dockerfile
+  # Mirrors the attachments bucket, encrypted, to the same off-host storage as the database backups.
+  storage-mirror:
+    image: rclone/rclone:1
     restart: unless-stopped
     depends_on:
-      postgres:
-        condition: service_healthy
       storage-init:
         condition: service_completed_successfully
+    entrypoint: ["/bin/sh", "/mirror.sh"]
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      # Trust X-Forwarded-For/Proto from the reverse proxy; the API port is not published outside the stack.
-      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
-      ConnectionStrings__PostgreSQL: Host=postgres;Port=5432;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
-      Jwt__Issuer: VibeBox
-      Jwt__Audience: VibeBox.Client
-      Jwt__SecretKey: ${JWT_SECRET_KEY}
-      Jwt__AccessTokenLifetimeMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
-      Jwt__RefreshTokenLifetimeDays: ${JWT_REFRESH_TOKEN_DAYS:-7}
-      ObjectStorage__ServiceUrl: http://storage:9000
-      ObjectStorage__BucketName: ${STORAGE_BUCKET}
-      ObjectStorage__AccessKey: ${STORAGE_ACCESS_KEY}
-      ObjectStorage__SecretKey: ${STORAGE_SECRET_KEY}
-      ObjectStorage__Region: us-east-1
-      LiveKit__Url: ${LIVEKIT_URL}
-      LiveKit__ApiKey: ${LIVEKIT_API_KEY}
-      LiveKit__ApiSecret: ${LIVEKIT_API_SECRET}
+      STORAGE_BUCKET: ${STORAGE_BUCKET}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT}
+      BACKUP_ENCRYPTION_PASSPHRASE: ${BACKUP_ENCRYPTION_PASSPHRASE}
+      MIRROR_INTERVAL_SECONDS: ${MIRROR_INTERVAL_SECONDS:-300}
+      RCLONE_CONFIG_SOURCE_TYPE: s3
+      RCLONE_CONFIG_SOURCE_PROVIDER: Other
+      RCLONE_CONFIG_SOURCE_ENDPOINT: http://storage:9000
+      RCLONE_CONFIG_SOURCE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY}
+      RCLONE_CONFIG_SOURCE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY}
+      RCLONE_CONFIG_SOURCE_REGION: us-east-1
+      RCLONE_CONFIG_SOURCE_FORCE_PATH_STYLE: "true"
+      RCLONE_CONFIG_OFFSITE_TYPE: s3
+      RCLONE_CONFIG_OFFSITE_PROVIDER: Other
+      RCLONE_CONFIG_OFFSITE_REGION: ${BACKUP_S3_REGION}
+      RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY}
+      RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_KEY}
+      RCLONE_CONFIG_OFFSITE_FORCE_PATH_STYLE: ${BACKUP_S3_PATH_STYLE:-false}
+      RCLONE_CONFIG_MIRROR_TYPE: crypt
+      RCLONE_CONFIG_MIRROR_REMOTE: offsite:${BACKUP_S3_BUCKET}/attachments
+    volumes:
+      - ./storage-mirror/mirror.sh:/mirror.sh:ro
     logging: *logging
+
+  # Pub/sub only, for the SignalR backplane and hub group evictions: nothing is stored, so no persistence.
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    logging: *logging
+
+  # To add an instance, add an entry here and list it in the Caddyfile upstreams (and keep the
+  # connection budget in x-api within max_connections).
+  api-1: *api
+  api-2: *api
 
   web:
     build:
       context: ../VibeBox_React
     restart: unless-stopped
     depends_on:
-      - api
+      - api-1
+      - api-2
     environment:
       DOMAIN: ${DOMAIN}
     ports:
@@ -111,6 +243,7 @@ services:
 
 volumes:
   postgres_data:
+  postgres_socket:
   storage_data:
   caddy_data:
   caddy_config:

@@ -16,6 +16,7 @@ using Application.Features.Messages.Commands.DeleteMessage;
 using Application.Features.Messages.Commands.EditMessage;
 using Application.Features.Messages.Commands.ToggleMessageReaction;
 using Application.Features.Messages.Commands.UploadMessageAttachment;
+using Application.Features.Messages.Queries.GetMessageChanges;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -73,6 +74,24 @@ public sealed class ConversationsController : ControllerBase
     }
 
     /// <summary>
+    /// Changes since a cursor (created, edited, reactions changed, deleted), used to catch up after a reconnect.
+    /// Without <c>since</c>, returns only a cursor to start from; take it before loading the history.
+    /// </summary>
+    [HttpGet("{conversationId:guid}/messages/changes")]
+    [ProducesResponseType(typeof(MessageChangesResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<MessageChangesResponse>> GetMessageChanges(
+        Guid conversationId,
+        [FromQuery] string? since,
+        CancellationToken cancellationToken)
+    {
+        return Ok(await _sender.Send(
+            new GetMessageChangesQuery(MessageLocation.Conversation(conversationId), since),
+            cancellationToken));
+    }
+
+    /// <summary>
     /// Gets the messages for a specific conversation, optionally filtering by a message ID and limiting the number of messages returned.
     /// </summary>
     /// <param name="conversationId">The ID of the conversation for which to retrieve messages.</param>
@@ -115,7 +134,8 @@ public sealed class ConversationsController : ControllerBase
             new SendConversationMessageCommand(
                 conversationId,
                 request.Content,
-                request.ReplyToMessageId),
+                request.ReplyToMessageId,
+                request.ClientMessageId),
             cancellationToken);
 
         return StatusCode(StatusCodes.Status201Created, new { message.Id });
@@ -143,6 +163,7 @@ public sealed class ConversationsController : ControllerBase
         [FromForm] List<IFormFile> files,
         [FromForm] string? content,
         [FromForm] Guid? replyToMessageId,
+        [FromForm] Guid? clientMessageId,
         CancellationToken cancellationToken)
     {
         var uploads = new List<UploadMessageAttachmentFile>(files.Count);
@@ -168,7 +189,8 @@ public sealed class ConversationsController : ControllerBase
                     conversationId,
                     content,
                     replyToMessageId,
-                    uploads),
+                    uploads,
+                    clientMessageId),
                 cancellationToken);
 
             return StatusCode(StatusCodes.Status201Created, new { message.Id });

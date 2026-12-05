@@ -1,72 +1,43 @@
-
 import type { MessageResponse } from "@/api/messagesApi";
-import type { MessageReactionChangedEvent } from "@/features/messages/hooks/useMessageHub";
+import type { MessageReactionChangedEvent } from "@/features/realtime/hubEvents";
 
+/**
+ * Applies a reaction event. The event carries the resulting count, so applying it twice, or after
+ * a catch-up that already included it, leaves the same state.
+ */
 export function applyReactionChange(
     messages: MessageResponse[],
     event: MessageReactionChangedEvent,
     currentUserId: string | null,
 ): MessageResponse[] {
+    const isOwnEvent = Boolean(currentUserId && event.userId === currentUserId);
+
     return messages.map((message) => {
         if (message.id !== event.messageId) return message;
 
         const reactions = message.reactions ?? [];
-        const existing = reactions.find(
-            (reaction) => reaction.emoji === event.emoji,
-        );
+        const existing = reactions.find((reaction) => reaction.emoji === event.emoji);
 
-        const isOwnEvent = Boolean(
-            currentUserId && event.userId === currentUserId,
-        );
-
-        if (event.added) {
-            const updatedReaction = existing
-                ? {
-                    ...existing,
-                    count: existing.count + 1,
-                    reactedByCurrentUser:
-                        existing.reactedByCurrentUser || isOwnEvent,
-                }
-                : {
-                    emoji: event.emoji,
-                    count: 1,
-                    reactedByCurrentUser: isOwnEvent,
-                };
-
+        if (event.count <= 0) {
             return {
                 ...message,
-                reactions: existing
-                    ? reactions.map((reaction) =>
-                        reaction.emoji === event.emoji
-                            ? updatedReaction
-                            : reaction,
-                    )
-                    : [...reactions, updatedReaction],
+                reactions: reactions.filter((reaction) => reaction.emoji !== event.emoji),
             };
         }
 
-        if (!existing) return message;
-
-        const updatedReactions =
-            existing.count <= 1
-                ? reactions.filter(
-                    (reaction) => reaction.emoji !== event.emoji,
-                )
-                : reactions.map((reaction) =>
-                    reaction.emoji === event.emoji
-                        ? {
-                            ...reaction,
-                            count: reaction.count - 1,
-                            reactedByCurrentUser: isOwnEvent
-                                ? false
-                                : reaction.reactedByCurrentUser,
-                        }
-                        : reaction,
-                );
+        const updated = {
+            emoji: event.emoji,
+            count: event.count,
+            reactedByCurrentUser: isOwnEvent
+                ? event.added
+                : existing?.reactedByCurrentUser ?? false,
+        };
 
         return {
             ...message,
-            reactions: updatedReactions,
+            reactions: existing
+                ? reactions.map((reaction) => (reaction.emoji === event.emoji ? updated : reaction))
+                : [...reactions, updated],
         };
     });
 }
